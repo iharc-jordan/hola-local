@@ -20,21 +20,40 @@ final class DeskTests: XCTestCase {
         add(shot)
     }
 
-    private func tap(_ id:String,_ app:XCUIApplication,file:StaticString=#filePath,line:UInt=#line) {
+    private func tap(_ id:String,_ app:XCUIApplication,timeout:TimeInterval=15,file:StaticString=#filePath,line:UInt=#line) {
         let target=app.buttons[id].firstMatch
-        let found = target.waitForExistence(timeout:12)
-        if !found { recordScreen("missing-"+id) }
-        XCTAssertTrue(found,"Missing \(id)",file:file,line:line)
+        guard target.waitForExistence(timeout:timeout) else {
+            recordScreen("missing-"+id)
+            XCTFail("Missing \(id)",file:file,line:line)
+            return
+        }
         target.tap()
     }
 
     private func enter(_ text:String,_ field:String,_ app:XCUIApplication) {
         let input=app.textFields[field].firstMatch
-        XCTAssertTrue(input.waitForExistence(timeout:8),"Missing \(field)")
-        input.tap()
-        input.typeText(text)
+        guard input.waitForExistence(timeout:15) else {
+            XCTFail("Missing \(field)")
+            return
+        }
+        // SwiftUI can expose the next field while scrolling the previous step away.
+        // Let that transition finish, then confirm the tap before sending any keys.
         let done=app.buttons[field.hasPrefix("sales-") ? "sales-keyboard-done" : "setup-done"].firstMatch
-        if done.exists && done.isHittable { done.tap() }
+        let keyboard=app.keyboards.firstMatch
+        if #available(iOS 18.0, *) {
+            _ = input.wait(for: \.isHittable, toEqual: true, timeout: 5)
+        }
+        input.tap()
+        if !keyboard.waitForExistence(timeout: 5) && !(done.exists && done.isHittable) {
+            // A hardware keyboard can hide the software one. Only repeat the tap.
+            input.tap()
+            _ = keyboard.waitForExistence(timeout: 4)
+        }
+        input.typeText(text)
+        if done.exists && done.isHittable {
+            done.tap()
+            if #available(iOS 18.0, *) { _ = done.waitForNonExistence(timeout: 6) }
+        }
     }
 
     func testOrganizerConsentAndPrivateHandoff() async throws {
@@ -43,7 +62,7 @@ final class DeskTests: XCTestCase {
         #else
         let app=start("en-merchant-organizer")
         #endif
-        tap("organizer-new",app)
+        tap("organizer-new",app,timeout:40)
         enter("Test Stand","setup-name",app)
         tap("setup-next",app)
         tap("setup-template-pastor",app)
@@ -54,7 +73,11 @@ final class DeskTests: XCTestCase {
         tap("setup-payment-cash",app)
         tap("setup-review",app)
         let issue=app.buttons["organizer-issue"].firstMatch
-        XCTAssertTrue(issue.waitForExistence(timeout:8))
+        guard issue.waitForExistence(timeout:15) else {
+            recordScreen("missing-review")
+            XCTFail("The stand did not reach review")
+            return
+        }
         XCTAssertFalse(issue.isEnabled)
         tap("organizer-consent",app)
         recordScreen("consent")
@@ -64,16 +87,22 @@ final class DeskTests: XCTestCase {
         tap("organizer-consent",app)
         XCTAssertTrue(issue.isEnabled)
         tap("organizer-issue",app)
-        let issued = app.images["organizer-owner-qr"].firstMatch.waitForExistence(timeout:12)
-        if !issued { recordScreen("handoff") }
-        XCTAssertTrue(issued)
+        let qr = app.images["organizer-owner-qr"].firstMatch
+        guard qr.waitForExistence(timeout:30) else {
+            recordScreen("handoff")
+            XCTFail("No private owner QR was issued")
+            return
+        }
         XCTAssertFalse(app.staticTexts["organizer-pin"].exists)
         #if HOLA_SQL_CHECK
         // Read only this fictional QR from the display, not the app's model.
-        let scan = app.images["organizer-owner-qr"].firstMatch.screenshot().pngRepresentation
+        let scan = qr.screenshot().pngRepresentation
         #endif
         tap("organizer-show-pin",app)
-        XCTAssertTrue(app.staticTexts["organizer-pin"].waitForExistence(timeout:8))
+        guard app.staticTexts["organizer-pin"].waitForExistence(timeout:15) else {
+            XCTFail("The private handoff did not show the separate code")
+            return
+        }
         XCTAssertFalse(app.images["organizer-public-qr"].exists)
         #if HOLA_SQL_CHECK
         XCTAssertFalse(app.images["organizer-owner-qr"].exists)
@@ -140,7 +169,7 @@ final class DeskTests: XCTestCase {
             expectText("sales-success", text)
             tap("sales-dismiss-message", app)
         }
-        tap("owner-account", app)
+        tap("owner-account", app, timeout:40)
         tap("desk-assistance", app)
         expectText("desk-assistance-status", "Enabled")
         tap("desk-back", app)

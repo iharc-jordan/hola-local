@@ -78,6 +78,7 @@ const scanner = await startScanner().catch(error => {
   process.exit(1);
 });
 let issued, claimed = false;
+const seen = new Set();
 let pending = Promise.resolve();
 function serial(task) {
   const work = pending.then(task);
@@ -132,6 +133,10 @@ const server = createServer(async (req, res) => {
     const result = req.url === '/scan' ? await receiveScan(body) : await serial(() => fromPhone(req.url, body));
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(result));
+    if (body.action === 'me' && !seen.has(req.url)) {
+      seen.add(req.url);
+      console.log('Loaded initial dashboard', req.url);
+    }
     if (body.action !== 'me') console.log('Accepted', req.url, body.action || 'scan', body.op || '');
   } catch (error) {
     console.error('Unexpected simulator request or database result', error.name,
