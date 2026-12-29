@@ -628,7 +628,9 @@ dialog::backdrop { background: #0c2321a6 }
   .counter-dock .jump-bill strong { font-size: 1.1rem; color: var(--ink) }
   .counter-dock small { color: var(--green); font-weight: 660; text-decoration: underline; text-underline-offset: .14em }
   .counter-dock .show-manual { margin: 0; min-width: min(49vw, 16rem); flex-shrink: 0 }
-  .composer:has(input[type=text]:focus) .counter-dock { display: none }
+  /* The unfinished item still needs to be added. Editing cash, however,
+     leaves the current order valid and the Spanish card available. */
+  .composer:has(.manual-form input[type=text]:focus) .counter-dock { display: none }
   body:has(.counter-dock) #footer { padding-bottom: calc(8rem + env(safe-area-inset-bottom)) }
   body:has(.counter-dock) #toast { bottom: calc(6.7rem + env(safe-area-inset-bottom)) }
 }

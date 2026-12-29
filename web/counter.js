@@ -185,7 +185,7 @@ function lineEditor(row, save, editing = false, remove) {
 }
 
 function cashPanel() {
-  const payment = el('input', { ...privateInput, class: 'cash-entry', inputmode: 'numeric', maxlength: 24,
+  const payment = el('input', { ...privateInput, class: 'cash-entry', inputmode: 'numeric', enterkeyhint: 'done', maxlength: 24,
     value: draft.cash, placeholder: t('Opcional', 'Optional'),
     'aria-label': t('Pago en efectivo en pesos', 'Paying with cash in pesos') });
   const line = el('p', { class: 'change-result', role: 'status' });
@@ -207,9 +207,15 @@ function cashPanel() {
         money(Math.abs(change)) + ' MXN';
   }
   payment.addEventListener('input', update);
+  payment.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      payment.blur();
+    }
+  });
   update();
   return el('div', 'cash-panel', el('label', 'field', t('Pago en efectivo', 'Paying with cash'), pesos(payment)),
-    bills, line);
+    line, bills);
 }
 
 function splitPanel() {
