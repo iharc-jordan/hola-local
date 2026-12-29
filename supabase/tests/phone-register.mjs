@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mock } from 'node:test';
 import { memoryDesk } from './desk-fixture.mjs';
-import { claimFromScreen } from './owner-browser.mjs';
+import { claimFromScreen, startScanner } from './owner-browser.mjs';
 
 assert.equal(process.env.HOLA_PHONE_CHECK, '1', 'Start only through the isolated iPhone test');
 const after = [];
@@ -73,7 +73,17 @@ async function perform(body) {
 // The organizer in this test starts empty. Its new owner and the separate
 // register fixture must never be able to see one another's accounts.
 const host = await organizer(true);
+const scanner = await startScanner().catch(error => {
+  console.error('Scanner initialization failed', error.name);
+  process.exit(1);
+});
 let issued, claimed = false;
+let pending = Promise.resolve();
+function serial(task) {
+  const work = pending.then(task);
+  pending = work.catch(() => {});
+  return work;
+}
 async function fromPhone(path, body) {
   if (path === '/register') return perform(body);
   if (path === '/organizer') {
@@ -88,17 +98,24 @@ async function fromPhone(path, body) {
     assert.ok(!outgoing._session && !outgoing.recovery);
     return outgoing;
   }
-  assert.ok(path === '/scan' && issued && !claimed);
-  await claimFromScreen(body, issued, handle);
-  const status = await call({ action: 'me' }, host);
-  assert.ok(!status.pending.length && status.businesses.some(b => b.id === issued.id));
-  assert.deepEqual(await feed(), []);
+  assert.fail('Unsupported test path');
+}
+
+async function receiveScan(body) {
+  assert.ok(issued && !claimed);
   claimed = true;
+  // Only serialize individual database operations. The organizer keeps
+  // checking the handoff while the real owner page runs on the host.
+  await claimFromScreen(body, issued, request => serial(() => handle(request)), scanner);
+  await serial(async () => {
+    const status = await call({ action: 'me' }, host);
+    assert.ok(!status.pending.length && status.businesses.some(b => b.id === issued.id));
+    assert.deepEqual(await feed(), []);
+  });
   console.log('iPhone QR verified in the mobile web owner desk');
   return { ok: true };
 }
 
-let pending = Promise.resolve();
 const server = createServer(async (req, res) => {
   try {
     assert.equal(req.method, 'POST');
@@ -112,12 +129,10 @@ const server = createServer(async (req, res) => {
     }
     const body = JSON.parse(json);
     // The in-memory test adapter uses a single PostgreSQL connection.
-    const task = pending.then(() => fromPhone(req.url, body));
-    pending = task.catch(() => {});
-    const result = await task;
+    const result = req.url === '/scan' ? await receiveScan(body) : await serial(() => fromPhone(req.url, body));
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(result));
-    console.log('Accepted', req.url, body.action || 'scan', body.op || '');
+    if (body.action !== 'me') console.log('Accepted', req.url, body.action || 'scan', body.op || '');
   } catch (error) {
     console.error('Unexpected simulator request or database result', error.name,
       String(error.stack).split('\n').filter(line => /phone-register\.mjs:|owner-browser\.mjs:/.test(line))[0]?.match(/[a-z-]+\.mjs:\d+:\d+/)?.[0]);
@@ -130,10 +145,11 @@ async function stop() {
   server.close();
   server.closeAllConnections();
   await pending;
+  if (scanner.isConnected()) await scanner.close();
   for (const fn of after) await fn();
   mock.restoreAll();
   process.exit(0);
 }
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
-setTimeout(stop, 45 * 60 * 1000).unref();
+setTimeout(stop, 60 * 60 * 1000).unref();

@@ -79,7 +79,7 @@ final class DeskTests: XCTestCase {
         XCTAssertFalse(app.images["organizer-owner-qr"].exists)
         let spoken = app.staticTexts["organizer-pin"].firstMatch.label
         let scanner = URL(string: "http://127.0.0.1:46907/scan")!
-        var request = URLRequest(url: scanner, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 50)
+        var request = URLRequest(url: scanner, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 150)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("simulator", forHTTPHeaderField: "x-hola-check")

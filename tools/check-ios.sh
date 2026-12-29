@@ -38,12 +38,10 @@ if [[ "$CHECK_LEVEL" == large-type ]]; then
   xcrun simctl ui "$phone" content_size extra-extra-extra-large
 fi
 if [[ "$CHECK_LEVEL" == full ]]; then
-  # Use the clean runner's browser in a disposable context. On an image
-  # without Chrome, install only the pinned Playwright Chromium shell.
-  if [[ "${GITHUB_ACTIONS:-}" == true && -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]]; then
+  # Match the pinned headless browser used for the standalone checks.
+  if ! node supabase/tests/node_modules/playwright-core/cli.js install chromium --only-shell; then
+    [[ "${GITHUB_ACTIONS:-}" == true && -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]] || exit 1
     export HOLA_RUNNER_CHROME=1
-  else
-    node supabase/tests/node_modules/playwright-core/cli.js install chromium --only-shell
   fi
   # Neither of these tests uses signing inputs or remote credentials.
   register_log="$RUNNER_TEMP/register-check.log"
@@ -54,7 +52,7 @@ if [[ "$CHECK_LEVEL" == full ]]; then
     wait "$register_pid" 2>/dev/null || true
   }
   trap stop_register EXIT
-  for tick in {1..45}; do
+  for tick in {1..150}; do
     if grep -q 'Private register ready' "$register_log"; then break; fi
     kill -0 "$register_pid" || { tail -12 "$register_log"; exit 1; }
     sleep 1
@@ -65,7 +63,7 @@ if [[ "$CHECK_LEVEL" == full ]]; then
     grep -E "error:|warning:|fatal|[Ff]ailed|Test Case|Testing cancelled" "$RUNNER_TEMP/ui.log" | tail -40 || true
     grep -B12 -A4 "error:.*DeskTests" "$RUNNER_TEMP/ui.log" | tail -90 || true
     tail -15 "$RUNNER_TEMP/ui.log"
-    tail -20 "$register_log"
+    cat "$register_log"
     # Debug tests use fictional profiles with an offline service. Save only
     # their rendered failure screenshots, never a simulator state bundle.
     if [[ -d "$RUNNER_TEMP/HolaTests.xcresult" ]]; then
@@ -77,6 +75,7 @@ if [[ "$CHECK_LEVEL" == full ]]; then
     exit 1
   }
   grep -E "Test Case|Executed [[:digit:]]+ test|TEST SUCCEEDED" "$RUNNER_TEMP/ui.log"
+  cat "$register_log"
   grep -F 'iPhone QR verified in the mobile web owner desk' "$register_log" || { tail -24 "$register_log"; exit 1; }
   grep -F 'Register verified from opening to weekly report' "$register_log" || { tail -20 "$register_log"; exit 1; }
   stop_register

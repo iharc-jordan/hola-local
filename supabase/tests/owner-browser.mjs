@@ -55,17 +55,30 @@ async function respond(route, handle) {
   await route.fulfill({ body, contentType: types[extname(pathname)], headers: policy });
 }
 
-export async function claimFromScreen(input, ticket, handle) {
-  const { address, digits } = decode(input, ticket);
-  console.log('Decoded the separate QR and PIN');
+// Boot the isolated headless shell before the timed phone handoff. Only a
+// last-resort runner Chrome uses a temporary profile, never a user's data.
+export async function startScanner() {
+  console.log('Starting the scanner browser');
   const browser = await chromium.launch({
     channel: process.env.GITHUB_ACTIONS === 'true' && process.env.HOLA_RUNNER_CHROME === '1' ? 'chrome' : undefined,
+    timeout: 90000, headless: true,
     args: ['--host-resolver-rules=MAP * ~NOTFOUND', '--disable-background-networking']
   });
+  const warmup = await browser.newPage();
+  await warmup.close();
+  console.log('Scanner browser ready');
+  return browser;
+}
+
+export async function claimFromScreen(input, ticket, handle, prewarmed) {
+  const { address, digits } = decode(input, ticket);
+  console.log('Decoded the separate QR and PIN');
+  const browser = prewarmed?.isConnected() ? prewarmed : await startScanner();
+  let phase = 'new owner context';
+  const errors = [];
   try {
     const context = await browser.newContext({ viewport: { width: 360, height: 790 },
       isMobile: true, hasTouch: true, locale: 'es-MX', timezoneId: 'America/Cancun', serviceWorkers: 'block' });
-    const errors = [];
     await context.route('**/*', async route => {
       try { await respond(route, handle); } catch (error) {
         errors.push(error.name);
@@ -73,21 +86,25 @@ export async function claimFromScreen(input, ticket, handle) {
       }
     });
     const page = await context.newPage();
-    page.setDefaultTimeout(9000);
+    page.setDefaultTimeout(30000);
     page.on('pageerror', error => errors.push(error.name));
     const field = key => page.locator('[name="' + key + '"]');
     const desk = key => page.locator('[data-desk="' + key + '"]');
     const owner = key => page.locator('[data-od="' + key + '"]');
     const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-    await page.goto(address);
+    phase = 'open private page';
+    await page.goto(address, { waitUntil: 'domcontentloaded' });
+    phase = 'request PIN';
     await desk('preview').waitFor();
     assert.ok(!page.url().includes('#') && !page.url().includes(ticket.token));
     await fits();
+    phase = 'preview menu';
     await field('pin').fill(digits);
     await desk('preview').click();
     await desk('accept').waitFor();
     assert.ok((await page.locator('main').innerText()).includes(ticket.profile.name));
     await fits();
+    phase = 'owner registration';
     const password = randomUUID();
     await field('password').fill(password);
     await field('confirm').fill(password);
@@ -95,29 +112,41 @@ export async function claimFromScreen(input, ticket, handle) {
     await field('approve').check();
     await desk('accept').click();
     assert.equal((await desk('backup-code').innerText()).replace(/-/g, '').length, 40);
+    phase = 'confirm backup';
     await field('saved').check();
     await desk('continue').click();
     await page.locator('.od-desk').waitFor();
+    phase = 'check session';
     const session = (await context.cookies(origin)).find(c => c.name === '__Host-hola-desk');
     assert.ok(session?.secure && session.httpOnly && session.sameSite === 'Strict');
     assert.ok(await page.evaluate(() => !document.cookie.includes('hola-desk')));
     console.log('Claimed the menu using a mobile browser');
+    phase = 'reopen the owner desk';
     await page.reload();
     await page.locator('.od-desk').waitFor();
+    phase = 'save opening notice';
     await page.locator('[data-od-status=open]').click();
     await page.locator('[data-od-minutes="120"]').click();
     await owner('publish').click();
     await owner('success').waitFor();
+    phase = 'edit price';
     await page.locator('[data-od-price]').first().click();
     await owner('price-input').fill('27');
     await owner('price-save').click();
+    await owner('price-input').waitFor({ state: 'hidden' });
     await owner('success').waitFor();
+    phase = 'verify price after reload';
     await page.reload();
     await page.locator('.od-desk').waitFor();
     await fits();
     assert.ok((await page.locator('[data-od-price]').first().innerText()).includes('27'));
     assert.deepEqual(errors, []);
     console.log('Saved opening notice and verified the new price after reload');
+  } catch (error) {
+    // Do not print Playwright traces, private URLs, PINs or account values.
+    const line = String(error.stack).match(/owner-browser\.mjs:\d+:\d+/)?.[0] ?? 'unknown';
+    console.error('Scanner failed at', phase, error.name, line, 'page errors', errors.length);
+    throw Error('Scanner stopped at ' + phase);
   } finally {
     await browser.close();
   }
