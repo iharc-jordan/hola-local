@@ -83,11 +83,24 @@ struct BrandBar: View {
     var body: some View {
         HStack(spacing: 6) {
             Button { m.overlay = .helper } label: {
-                HStack(spacing: 6) {
-                    Artwork(name: "mark").frame(width: 36, height: 36)
-                    Text("Hola Local").font(.display(24)).foregroundStyle(Color.ink)
-                        .minimumScaleFactor(0.75).lineLimit(1)
-                }.frame(minHeight: 44)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Artwork(name: "mark").frame(width: 36, height: 36)
+                        Text("Hola Local").font(.display(24))
+                    }.fixedSize()
+                    HStack(spacing: 5) {
+                        Artwork(name: "mark").frame(width: 32, height: 32)
+                        Text("Hola Local").font(.display(19))
+                    }.fixedSize()
+                    HStack(spacing: 4) {
+                        Artwork(name: "mark").frame(width: 32, height: 32)
+                        Text("Hola\nLocal").font(.display(16))
+                    }.fixedSize()
+                    Artwork(name: "mark").frame(width: 40, height: 40)
+                }
+                .foregroundStyle(Color.ink)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }.accessibilityLabel(m.t("Acerca de Hola Local","About Hola Local"))
             Spacer(minLength: 2)
             Button { m.en.toggle() } label: {

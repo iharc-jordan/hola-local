@@ -14,6 +14,19 @@ guard CommandLine.arguments.count == 2,
 else { exit(2) }
 canvas.interpolationQuality = .medium
 canvas.draw(frame, in: CGRect(x: 0, y: 0, width: 128, height: 240))
+// A busy runner can show the underlying directory for several seconds
+// before the business sheet appears. Require the dimmed status bar as
+// well as the content below it, so a frame of the directory won't pass.
+if ProcessInfo.processInfo.environment["EXPECT_BUSINESS_SHEET"] == "1" {
+    var shaded = 0
+    for y in 2..<8 {
+        for x in 10..<118 {
+            let i = 4 * (128 * y + x)
+            if pixels[i] < 231 && pixels[i+1] < 230 && pixels[i+2] < 226 { shaded += 1 }
+        }
+    }
+    guard shaded > 320 else { exit(1) }
+}
 var ink = 0
 var paper = 0
 var bands = Set<Int>()

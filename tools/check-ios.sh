@@ -79,7 +79,9 @@ for scene in es-home en-planner en-detail en-ticket en-counter en-repeat es-save
   launch=$(SIMCTL_CHILD_HOLA_SCENE="$scene" xcrun simctl launch --terminate-running-process "$phone" "$app_id")
   pid=$(echo "$launch" | awk '{print $NF}')
   echo "Opened $scene"
-  if [[ "$scene" == en-welcome ]]; then sleep 8; else sleep 4; fi
+  sheet=0
+  if [[ "$scene" == *merchant* ]]; then sheet=1; fi
+  if [[ "$scene" == en-welcome || "$sheet" == 1 ]]; then sleep 8; else sleep 4; fi
   for attempt in {1..30}; do
     if [[ "$attempt" == 16 ]]; then
       echo "Retrying cold simulator launch for $scene"
@@ -89,7 +91,7 @@ for scene in es-home en-planner en-detail en-ticket en-counter en-repeat es-save
     fi
     kill -0 "$pid"
     xcrun simctl io "$phone" screenshot "$RUNNER_TEMP/frame.png" 2>/dev/null
-    if "$RUNNER_TEMP/verify-frame" "$RUNNER_TEMP/frame.png"; then
+    if EXPECT_BUSINESS_SHEET="$sheet" "$RUNNER_TEMP/verify-frame" "$RUNNER_TEMP/frame.png"; then
       mv "$RUNNER_TEMP/frame.png" "screenshots/$scene.png"
       echo "Inspected $scene on attempt $attempt"
       break
