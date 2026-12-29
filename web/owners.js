@@ -130,6 +130,12 @@ export function ownerPage(ctx) {
   let operation = 0;
   const active = n => frame.isConnected && operation === n;
 
+  function menuMaker(compact = false) {
+    return el('a', { class: compact ? 'text-button' : 'button budget-trigger',
+      href: './menu.html?lang=' + (lang === 'en' ? 'en' : 'es'), target: '_blank', rel: 'noopener noreferrer' },
+    icon('menu'), t('Crear mi menú gratis', 'Make a free menu'), icon('up',16));
+  }
+
   function showLogin(error = '') {
     const email = el('input', { type: 'email', required: true, autocomplete: 'username',
       autocapitalize: 'off', spellcheck: 'false', maxlength: 254 });
@@ -164,6 +170,11 @@ export function ownerPage(ctx) {
       el('div', 'entry narrow',
         label('Hola Local · Selvanova'),
         title(t('Mi negocio', 'My business')),
+        el('p', 'muted', t('Haz un menú para imprimir o compartir como imagen. Sin registro y sin publicarlo.',
+          'Make a menu to print or share as an image. No sign-up or automatic posting.')),
+        menuMaker(),
+        el('div', 'divider'),
+        el('h2', '', t('Actualizar mi ficha', 'Update my listing')),
         el('p', 'muted', t('Entra con la cuenta autorizada para tu negocio.',
           'Sign in with the account approved for your business.')),
         form,
@@ -442,7 +453,7 @@ export function ownerPage(ctx) {
         el('strong', '', removed ? t('Ficha retirada', 'Listing removed') : stateNames()[status.state]),
         status.checked && !removed && el('p', 'muted', t('Hasta las ', 'Until ') + localClock(status.until)),
         !removed && link({ stand: stand.id, demo: sandbox }, 'text-button', t('Ver ficha', 'View listing'), icon('up', 16))));
-    brief.append(preview, sandbox ? resetButton() : button('button quiet', t('Cerrar sesión', 'Sign out'), logout));
+    brief.append(preview, menuMaker(true), sandbox ? resetButton() : button('button quiet', t('Cerrar sesión', 'Sign out'), logout));
 
     if (removed) {
       frame.replaceChildren(brief, el('div', 'empty', title(t('Ejemplo retirado', 'Sample removed'), 'h2'),
@@ -493,8 +504,11 @@ export function ownerPage(ctx) {
       if (save.disabled) return;
       save.disabled = true;
       const request = ++operation;
-      const payload = { status: values.status, minutes: values.minutes,
-        unavailable: values.status === 'open' ? Array.from(values.unavailable) : [] };
+      const allGone = values.status === 'open' && stand.items.length > 0 &&
+        stand.items.every(item => values.unavailable.has(item.id));
+      const state = allGone ? 'sold_out' : values.status;
+      const payload = { status: state, minutes: values.minutes,
+        unavailable: state === 'open' ? Array.from(values.unavailable) : [] };
       errors.textContent = '';
       frame.inert = form.inert = true;
       frame.setAttribute('aria-busy', 'true');

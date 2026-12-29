@@ -1,6 +1,8 @@
 import { COUNTER_LINES, PEOPLE_LIMIT, QUANTITY_LIMIT, wholePesos, counterName,
-  counterBill, counterReceipt, money } from './logic.js';
-import { el, t, lang, local, button, icon, dialog, close, title, copy, stepper, toast } from './ui.js';
+  counterBill, counterReceipt, money, localDate } from './logic.js';
+import { el, t, lang, local, button, icon, iconButton, dialog, close, title, copy, stepper, toast } from './ui.js';
+import { ORDER_KEY, ORDER_LIMIT, preferences, orderLabel, readOrders, saveOrder, checkOrder,
+  removeOrder, removeUnreadableOrders } from './counter-orders.js';
 
 // Keep the Spanish handoff legible even when the rest of the page is auto-translated.
 const spanish = { lang: 'es-MX', translate: 'no' };
@@ -14,14 +16,6 @@ const popular = [
   { es: 'Paleta', en: 'Ice pop' },
   { es: 'Agua natural', en: 'Still water' },
   { es: 'Elote', en: 'Corn on the cob' }
-];
-
-const preferences = [
-  { es: 'Sin cebolla, por favor.', en: 'No onions, please.' },
-  { es: 'Sin cilantro, por favor.', en: 'No cilantro, please.' },
-  { es: 'Con la salsa aparte, por favor.', en: 'Salsa on the side, please.' },
-  { es: 'Sin picante, por favor.', en: 'No spice, please.' },
-  { es: 'Para llevar, por favor.', en: 'To go, please.' }
 ];
 
 const groups = [
@@ -252,13 +246,205 @@ function notesPanel() {
     }));
 }
 
+const libraryTitle = () => t('Pedidos guardados', 'Saved orders');
+const savedTitle = order => order.label || order.entries[0].name;
+const savedDate = order => t('Guardado el ', 'Saved ') + localDate(order.day + 'T12:00:00Z', lang);
+const savedSummary = order => savedDate(order) + ' · ' + money(counterBill(order.entries).total) + ' MXN';
+const saveError = reason => ({
+  blocked: t('Este navegador no permite guardar o no tiene espacio. Puedes seguir usando el pedido.',
+    'Browser storage is blocked or full. You can still use your order.'),
+  unreadable: t('No se pudieron leer los pedidos guardados. Revisa Pedidos guardados para empezar de nuevo.',
+    'Couldn’t read these orders. Open Saved orders to start over.'),
+  full: t('Ya guardaste 8 pedidos. Borra uno en Pedidos guardados para hacer espacio.',
+    'You’ve saved 8 orders. Remove one under Saved orders to make room.'),
+  changed: t('El pedido cambió en otra pestaña. Vuelve a abrir Pedidos guardados.',
+    'This order changed in another tab. Open Saved orders again.'),
+  duplicate: t('Este pedido ya está guardado. Cambia el título para guardar otra copia.',
+    'This order is already saved. Change the label to keep another copy.'),
+  invalid: t('Revisa los datos del pedido.', 'Check your order details.')
+})[reason];
+
+function refreshSavedOrders(control = document.querySelector('.saved-counter-orders')) {
+  if (!control) return;
+  const { orders, error } = readOrders();
+  control.hidden = !orders?.length && error !== 'unreadable';
+  control.replaceChildren(icon('heart', 18, true), libraryTitle(),
+    el('span', 'saved-count', orders?.length ?? '!'), icon('right', 18));
+}
+
+window.addEventListener('storage', event => {
+  if (event.key === ORDER_KEY || event.key === null) refreshSavedOrders();
+});
+
+function orderDialog(name, content) {
+  const sheet = dialog(name, content, 'saved-order-sheet');
+  // Moving between saved orders replaces the contents of the same open sheet.
+  const heading = sheet.querySelector('#sheet-title');
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+}
+
+function saveForLater() {
+  const bill = counterBill(draft.entries);
+  if (!bill?.lines.length) return;
+  const heading = t('¿Guardar este pedido?', 'Save this order?');
+  const state = readOrders();
+  if (state.error || state.orders.length >= ORDER_LIMIT) {
+    refreshSavedOrders();
+    orderDialog(heading, el('div', 'stack',
+      el('p', '', saveError(state.error || 'full')),
+      button('button quiet', t('Cerrar', 'Close'), close)));
+    return;
+  }
+  const label = el('input', { ...privateInput, class: 'saved-label', maxlength: 100,
+    placeholder: t('Ej. Tacos del sábado', 'e.g. Saturday tacos') });
+  const error = el('p', { class: 'error', role: 'alert' });
+  const confirm = button('button primary confirm-save', t('Guardar en este navegador', 'Save in this browser'), () => {
+    if (!validate()) return;
+    const problem = saveOrder(label.value, draft.entries, [...draft.notes]);
+    refreshSavedOrders();
+    if (problem) { error.textContent = saveError(problem); return; }
+    close();
+    toast(t('Pedido guardado en este navegador', 'Order saved in this browser'));
+  }, 'heart');
+  function validate() {
+    confirm.disabled = orderLabel(label.value) === null;
+    label.setAttribute('aria-invalid', String(confirm.disabled));
+    error.textContent = confirm.disabled ? t('Escribe hasta 32 caracteres con letras o números.',
+      'Use up to 32 characters including a letter or number.') : '';
+    return !confirm.disabled;
+  }
+  label.addEventListener('input', validate);
+  orderDialog(heading, el('div', 'stack',
+    el('strong', '', t('Total', 'Total') + ' · ' + money(bill.total) + ' MXN'),
+    el('label', 'field', t('Título opcional', 'Optional label'), label),
+    el('p', 'muted', t('Solo se guarda aquí. Quien use este perfil del navegador podrá ver la fecha, el título, los platillos, las cantidades, los precios y las preferencias.',
+      'This stays in your browser. Anyone using this profile can see the date, label, items, quantities, prices and preferences.')),
+    el('p', 'muted', t('No se guardan el efectivo, el reparto ni lo que falte agregar. Puedes borrar cada pedido cuando quieras.',
+      'Cash, splits and unfinished items stay out of saved orders. You can delete each order anytime.')),
+    error, confirm, button('button quiet', t('Cancelar', 'Cancel'), close)));
+}
+
+function savedOrders(restore, message = '') {
+  const { orders, error } = readOrders();
+  const body = el('div', 'stack');
+  const back = () => savedOrders(restore);
+  if (message) body.append(el('p', { role: 'status', class: 'order-removed' }, message));
+  if (error === 'unreadable') {
+    body.append(el('p', '', t('No pudimos leer los pedidos. Puedes borrar solo estos datos para volver a guardar.',
+      'We couldn’t read your saved orders. You can clear just these records to save again.')),
+      button('button danger clear-unreadable', t('Borrar pedidos dañados', 'Clear unreadable orders'),
+        () => confirmDeletion(null)));
+  } else if (!orders?.length) {
+    body.append(el('p', '', error ? saveError(error) : t('Usa “Guardar para otra visita” después de agregar un platillo.',
+      'Save an order from your bill to use it again.')));
+  } else {
+    body.append(el('p', 'muted',
+      t('Solo en este navegador. Elige un pedido y revisa los precios del puesto.',
+        'Only in this browser. Choose an order and check prices at the stand.')),
+      el('ul', 'saved-list', orders.map(order => {
+        const first = order.entries[0];
+        const extra = order.entries.length - 1;
+        const preview = first.quantity + ' × ' + first.name;
+        const open = button('open-saved', '', () => reviewPrices(order, restore, back));
+        open.append(el('span', 'saved-caption',
+          order.label && el('strong', { translate: 'no' }, order.label),
+          el(order.label ? 'span' : 'strong', '', el('span', spanish, preview),
+            extra > 0 && (' + ' + extra + t(' más', ' more'))),
+          el('small', 'muted', savedSummary(order))), icon('right', 19));
+        return el('li', '', open,
+          iconButton('caution delete-saved', 'bin',
+            t('Borrar', 'Delete') + ' · ' + savedTitle(order) + ' · ' + savedSummary(order), () => confirmDeletion(order)));
+      })));
+  }
+  body.append(button('button quiet', t('Cerrar', 'Close'), close));
+  orderDialog(libraryTitle(), body);
+
+  function confirmDeletion(order) {
+    const error = el('p', { class: 'error', role: 'alert' });
+    orderDialog(order ? t('¿Borrar este pedido?', 'Delete this saved order?') :
+      t('¿Borrar los pedidos dañados?', 'Clear unreadable orders?'), el('div', 'stack',
+      order && el('strong', { translate: 'no' }, savedTitle(order)),
+      order && el('p', 'muted', savedSummary(order)),
+      el('p', '', t('No se puede deshacer. Tu pedido actual se conserva.',
+        'This cannot be undone. Your current order stays open.')),
+      error,
+      button('button quiet', t('Cancelar', 'Cancel'), back),
+      button('button danger confirm-delete', t('Borrar', 'Delete'), () => {
+        const problem = order ? removeOrder(order) : removeUnreadableOrders();
+        refreshSavedOrders();
+        if (problem) { error.textContent = saveError(problem); return; }
+        savedOrders(restore, t('Se borró de este navegador.', 'Deleted from this browser.'));
+      }, 'bin')));
+  }
+}
+
+function reviewPrices(order, restore, back) {
+  const replacing = draft.entries.length > 0 || !!draft.pending.name || !!draft.pending.rawPrice ||
+    draft.pending.quantity !== 1;
+  const error = el('p', { class: 'error', role: 'alert' });
+  const total = el('strong', { role: 'status', class: 'review-total' });
+  const checked = el('input', { type: 'checkbox', class: 'checked-prices', autocomplete: 'off' });
+  const prices = order.entries.map(item => el('input', { ...privateInput, class: 'review-price',
+    inputmode: 'numeric', maxlength: 24, value: item.price,
+    'aria-label': t('Precio unitario', 'Unit price') + ' · ' + item.name }));
+  const amounts = () => JSON.stringify(prices.map(price => price.value));
+  let checkedAmounts;
+  const submit = button('button primary use-saved', replacing ?
+    t('Reemplazar pedido actual', 'Replace current order') : t('Usar este pedido', 'Use this order'), () => {
+    const entries = validate();
+    if (!entries || !checked.checked) return;
+    const problem = checkOrder(order);
+    if (problem) { error.textContent = saveError(problem); return; }
+    close();
+    restore(entries, order.notes);
+  });
+  function validate() {
+    const entries = order.entries.map((item, i) => {
+      const price = wholePesos(prices[i].value);
+      prices[i].setAttribute('aria-invalid', String(!price));
+      return { ...item, price };
+    });
+    const bill = counterBill(entries);
+    error.textContent = bill ? '' : t('Usa pesos enteros de $1 a $99,999 por unidad.',
+      'Use whole pesos from $1 to $99,999 per item.');
+    total.textContent = bill ? t('Total de hoy', 'Today’s total') + ' · ' + money(bill.total) + ' MXN' : '';
+    if (!bill || checkedAmounts !== amounts()) checked.checked = false;
+    checked.disabled = !bill;
+    submit.disabled = !checked.checked;
+    return bill && entries;
+  }
+  for (const price of prices) {
+    price.addEventListener('input', validate);
+    price.addEventListener('change', validate);
+  }
+  checked.addEventListener('change', () => { checkedAmounts = amounts(); validate(); });
+  validate();
+  orderDialog(t('Revisa los precios', 'Check today’s prices'), el('div', 'stack',
+    order.label && el('strong', { translate: 'no' }, order.label),
+    el('p', 'muted', savedDate(order) + '. ' + t('Compara cada precio unitario con el letrero y corrige lo que cambió. La copia guardada se conserva.',
+      'Compare each unit price with the sign and change any that differ. Your saved copy stays as it was.')),
+    el('ul', 'review-list', order.entries.map((item, index) =>
+      el('li', '', el('label', '',
+        el('span', 'saved-caption', el('strong', spanish, item.quantity + ' × ' + item.name),
+          el('small', 'muted', t('Antes', 'Saved') + ' · ' + money(item.price) + t(' c/u', ' each'))),
+        pesos(prices[index]))))),
+    order.notes.length > 0 && el('p', 'muted',
+      preferences.filter(note => order.notes.includes(note.es)).map(local).join(' ')),
+    error, total,
+    replacing && el('p', 'replace-warning', t('Al continuar se reemplazará tu pedido actual, incluso lo que falte agregar.',
+      'Continuing replaces your current order, including any unfinished item.')),
+    el('label', 'item-check', checked, t('Revisé todos los precios en el puesto.', 'I checked all prices at the stand.')),
+    submit, button('button quiet', t('Volver a guardados', 'Back to saved orders'), back)));
+}
+
 function composer() {
   const root = el('div', 'composer');
   function clearOrder() {
     dialog(t('¿Borrar este pedido?', 'Clear this order?'),
       el('div', 'stack',
-        el('p', '', t('Se borrarán los platillos, las preferencias y los cálculos.',
-          'This clears your items, preferences and calculations.')),
+        el('p', '', t('Se borrarán los platillos, las preferencias y los cálculos. Tus pedidos guardados se conservan.',
+          'This clears your items, preferences and calculations. Your saved orders stay in this browser.')),
         button('button quiet', t('Cancelar', 'Cancel'), close),
         button('button danger', t('Borrar pedido', 'Clear order'), () => {
           draft = { ...blankBill(), pending: blankItem() };
@@ -314,8 +500,8 @@ function composer() {
       el('div', 'receipt-heading', title(t('Tu pedido', 'Your order'), 'h2'),
         button('text-button caution', t('Vaciar', 'Clear'), clearOrder, 'bin')));
     const privacy = el('p', 'manual-privacy', icon('info', 17),
-      t('Tu pedido solo está en esta pestaña. Recargar la página lo borra. El enlace comparte solo la herramienta.',
-        'Your order stays in this tab. Reloading clears it. Sharing the link sends only the tool.'));
+      t('Al recargar se borra el borrador. Solo se conservan los pedidos que guardes en este navegador. El enlace abre la herramienta sin tu pedido.',
+        'Reloading clears the draft. Only orders you choose to save stay in this browser. Shared links open the tool without your order.'));
     const review = () => button('button primary show-manual',
       t('Mostrar en español', 'Show in Spanish'), spanishCard, 'chat');
     if (!bill.lines.length) {
@@ -328,7 +514,8 @@ function composer() {
     summary.append(
       el('ul', 'manual-lines', bill.lines.map(orderLine)),
       el('div', { class: 'manual-total', role: 'status' }, t('Total', 'Total'), el('strong', '', total)),
-      review(), splitPanel(), cashPanel(), notesPanel());
+      review(), button('button quiet save-counter-order', t('Guardar para otra visita', 'Save for next time'),
+        saveForLater, 'heart'), splitPanel(), cashPanel(), notesPanel());
     const jump = button('jump-bill', '', () => {
       summary.focus({ preventScroll: true });
       summary.scrollIntoView({ block: 'start' });
@@ -348,6 +535,14 @@ function composer() {
 
 export function counterPage() {
   const view = el('div', 'counter-view');
+  const saved = button('saved-counter-orders', '', () => savedOrders((entries, notes) => {
+    draft = { ...blankBill(), entries, notes: new Set(notes), pending: blankItem() };
+    switchMode(true);
+    const summary = view.querySelector('.manual-summary');
+    summary.focus({ preventScroll: true });
+    summary.scrollIntoView({ block: 'start' });
+  }));
+  refreshSavedOrders(saved);
   const phrasesButton = button('counter-tab', t('Frases', 'Phrases'), () => switchMode(false), 'chat');
   const orderButton = button('counter-tab', t('Armar pedido', 'Build an order'), () => switchMode(true), 'menu');
   function switchMode(build) {
@@ -362,7 +557,8 @@ export function counterPage() {
       el('div', '', el('h1', 'heading', el('span', 'swash', t('Al pedir', 'At the counter'))),
         el('p', 'lead', t('Úsalo en cualquier puesto, aunque no esté en la guía. Funciona sin internet si dejas la página abierta.',
           'Use this at any stand, even one outside the guide. It works offline while this page stays open.'))),
-      el('div', { class: 'counter-tabs', role: 'group', 'aria-label': t('Herramientas', 'Tools') },
-        phrasesButton, orderButton)),
+      el('div', 'counter-controls',
+        el('div', { class: 'counter-tabs', role: 'group', 'aria-label': t('Herramientas', 'Tools') },
+          phrasesButton, orderButton), saved)),
     view);
 }

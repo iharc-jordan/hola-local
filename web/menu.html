@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#fbf7ee">
+  <title>Crea tu menú · Hola Local</title>
+  <link rel="icon" href="./art/mark.png">
+  <link rel="stylesheet" href="./menu.css">
+  <script defer src="./menu.js"></script>
+</head>
+<body>
+<header class="shell">
+  <a class="brand" id="home" href="./?lang=es"><img src="./art/mark.png" width="48" height="48" alt="">Hola Local</a>
+  <nav aria-label="Idioma" id="languages"><button lang="es" data-lang="es" aria-label="Español" aria-pressed="true">ES</button><button lang="en" data-lang="en" aria-label="English" aria-pressed="false">EN</button></nav>
+</header>
+<main class="shell">
+  <div class="intro">
+    <p class="label" data-t="free"></p>
+    <h1><span data-t="make"></span> <em data-t="menu"></em></h1>
+    <p data-t="lead"></p>
+    <button id="jump" class="mobile" data-t="jump"></button>
+  </div>
+  <noscript>Activa JavaScript para crear tu menú. Enable JavaScript to create your menu.</noscript>
+  <div class="workspace">
+    <section id="editor" aria-label="Editor">
+      <div class="panel business">
+        <div class="bar"><h2 data-t="business"></h2><button class="text" id="open" data-t="open"></button></div>
+        <input type="file" id="file" accept=".json,application/json" hidden>
+        <label><span data-t="name"></span><input id="name" type="text" maxlength="52" autocomplete="off" required></label>
+        <fieldset>
+          <legend data-t="design"></legend>
+          <div class="art" id="art">
+            <button data-art="stand" aria-pressed="true"><img src="./art/stand.png" alt=""><span data-t="stand"></span></button>
+            <button data-art="tacos" aria-pressed="false"><img src="./art/tacos.png" alt=""><span data-t="tacos"></span></button>
+            <button data-art="corn" aria-pressed="false"><img src="./art/corn.png" alt=""><span data-t="corn"></span></button>
+            <button data-art="ice" aria-pressed="false"><img src="./art/ice.png" alt=""><span data-t="ice"></span></button>
+            <button data-art="wash" aria-pressed="false"><img src="./art/wash.png" alt=""><span data-t="wash"></span></button>
+          </div>
+        </fieldset>
+      </div>
+      <div class="panel">
+        <div class="bar"><h2 data-t="products"></h2><span id="count" class="count"></span></div>
+        <div id="products"></div>
+        <button class="add" id="add" data-t="add"></button>
+      </div>
+      <details class="panel extras" id="extras">
+        <summary><span data-t="more"></span><small data-t="optional"></small></summary>
+        <div class="pair">
+          <label><span data-t="hours"></span><input type="text" autocomplete="off" maxlength="60" id="hours"></label>
+          <label><span data-t="landmark"></span><input type="text" autocomplete="off" maxlength="60" id="landmark"></label>
+        </div>
+        <fieldset>
+          <legend data-t="payments"></legend>
+          <div class="pay" id="payments">
+            <button data-payment="cash" data-t="cash" aria-pressed="false"></button>
+            <button data-payment="card" data-t="card" aria-pressed="false"></button>
+            <button data-payment="transfer" data-t="transfer" aria-pressed="false"></button>
+          </div>
+        </fieldset>
+      </details>
+      <div class="files">
+        <div class="bar"><button id="save" data-t="save"></button><button class="text" id="clear" data-t="clear"></button></div>
+        <p data-t="privacy"></p>
+        <p id="report" role="status"></p>
+      </div>
+    </section>
+    <section id="preview" aria-labelledby="previewTitle">
+      <div class="bar"><h2 id="previewTitle" data-t="preview"></h2><button class="mobile text" id="edit" data-t="edit"></button><span class="size">PNG · 1080 × 1350</span></div>
+      <div id="pages"></div>
+      <div id="pager" hidden><button id="prev">←</button><span id="page" aria-live="polite"></span><button id="next">→</button></div>
+      <div class="actions"><button class="primary" id="png" data-t="png"></button><button id="print" data-t="print"></button></div>
+      <p id="notice" role="status"></p>
+      <p data-t="tip" id="tip" hidden></p>
+      <div id="description" class="sr"></div>
+    </section>
+  </div>
+</main>
+<p id="invalid" data-t="incomplete"></p>
+</body>
+</html>

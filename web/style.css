@@ -654,3 +654,60 @@ dialog::backdrop { background: #0c2321a6 }
   .phrase-groups { grid-template-columns: 1fr 1fr }
   .phrase-group { break-inside: avoid }
 }
+
+/* Optional saved orders. The launcher shows a count, keeping names off the start screen. */
+.counter-controls { width: min(23rem, 100%); flex: none }
+.saved-counter-orders {
+  display: flex; align-items: center; gap: .65rem; margin-top: .65rem; width: 100%;
+  min-height: 46px; border-radius: 1.8rem; padding: .52rem 1rem; text-align: left;
+  background: var(--white); border: 1px solid var(--rule); color: var(--green); font-weight: 690;
+}
+.saved-counter-orders .saved-count {
+  margin-left: auto; min-width: 1.6rem; line-height: 1.6; text-align: center; border-radius: 2rem;
+  font-size: .9rem; background: var(--pale); color: var(--ink);
+}
+.manual-summary .show-manual { margin-bottom: 0 }
+.save-counter-order { margin-bottom: .3rem; color: var(--green) }
+.saved-order-sheet .sheet-header h2:focus { outline: none }
+.saved-order-sheet .order-removed { color: var(--green); font-weight: 650 }
+.saved-list, .review-list { border-bottom: 1px dashed #bdc5b8 }
+.saved-list li, .review-list li { border-top: 1px dashed #bdc5b8 }
+.saved-list li, .open-saved { display: flex; gap: .7rem; align-items: center }
+.open-saved {
+  flex: 1; min-width: 0; min-height: 58px; padding-block: .95rem; text-align: left;
+  justify-content: space-between; font-size: 1rem; overflow-wrap: anywhere;
+}
+.open-saved strong, .open-saved svg, .review-total { color: var(--green) }
+.saved-caption { display: grid; grid-template-columns: minmax(0,1fr); gap: .22rem; line-height: 1.3 }
+.saved-caption strong { font-size: 1.08rem; letter-spacing: -.01em }
+.saved-list .delete-saved { background: #fbe9dc }
+.review-list label {
+  display: grid; grid-template-columns: minmax(0,1fr) 9.6rem;
+  gap: .7rem; align-items: center; padding-block: .85rem;
+}
+.review-list .money-input { padding-inline: .66rem; gap: .25rem; font-size: 1.1rem; font-weight: 650 }
+.review-list .money-input .review-price { font-size: 1.1rem; padding: .6rem 0; font-variant-numeric: tabular-nums }
+.review-list .money-input span { font-size: .84rem; font-weight: 550 }
+.review-total { font: 760 1.38rem/1.2 var(--display); letter-spacing: -.025em }
+.review-total:empty { display: none }
+.replace-warning { background: var(--pale); color: var(--ink); font-weight: 650; border-radius: .9rem; padding: .85rem 1rem }
+.saved-order-sheet [aria-invalid=true] { color: var(--red); border-color: var(--red) }
+.saved-order-sheet .item-check { padding-block: .7rem; border-block: 1px solid var(--rule) }
+.saved-order-sheet .button:disabled { background: var(--quiet); color: var(--muted); opacity: 1 }
+@media (hover: hover) {
+  .saved-counter-orders:hover { background: var(--pale); border-color: #c3b583 }
+  .open-saved:hover strong { text-decoration: underline; text-underline-offset: .2rem }
+  .saved-list .delete-saved:hover { color: white; background: var(--red) }
+}
+@media (max-width: 50rem) {
+  .counter-controls { width: 100% }
+}
+@media (max-width: 25rem) {
+  .review-list label { grid-template-columns: minmax(0,1fr); gap: .5rem }
+  .review-list .saved-caption { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .6rem }
+  .saved-order-sheet .button, .save-counter-order { padding-inline: .85rem; font-size: .92rem }
+  .saved-order-sheet .stack { gap: .85rem }
+}
+@media print {
+  .saved-counter-orders, .save-counter-order, .saved-order-sheet[open] { display: none }
+}

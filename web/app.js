@@ -1,4 +1,4 @@
-import { localClock, localDate, money, statusOf, findOptions, alternative, tally, quoteChanges,
+import { localClock, localDate, money, statusOf, selectedMenu, bestMenuItem, findOptions, alternative, tally, quoteChanges,
   whatsappLink, directionsLink, spanishMessage, simulated, PEOPLE_LIMIT, QUANTITY_LIMIT } from './logic.js';
 import { el, button, iconButton, externalLink, icon, art, title, label, lang, setLanguage, t, local,
   toast, close, dialog, modalVisible, stepper, shareTools, copy, storageRead, storageWrite } from './ui.js';
@@ -20,6 +20,7 @@ let feed = null;
 let run = 0;
 let lastRefresh = 0;
 let lastPulse = '';
+let lastMenu = null;
 let changes = route.counter ? new Map() : readSamples();
 let favorites = new Set();
 const baskets = new Map();
@@ -215,13 +216,7 @@ async function reload(announce = false) {
     install({ ...baseFeed, offline: true });
   }
   const changed = JSON.stringify(feed) !== prev;
-  if (!route.owner && (changed || announce)) {
-    if (changed && modalVisible() && route.stand) {
-      close();
-      toast(t('El menú cambió. Revisa tu selección.', 'The menu changed. Check your selection.'));
-    }
-    repaintPage();
-  }
+  if (!route.owner && (changed || announce)) repaintPage();
   if (announce) {
     toast(feed.offline ? t('Sin conexión', 'Offline') : feed.demo
       ? t('Ejemplos actualizados', 'Examples refreshed') : t('Lista actualizada', 'List refreshed'));
@@ -256,13 +251,14 @@ function shell() {
     saved, shop, languageChoice()));
   const banners = [];
   if (!route.counter && feed.demo && (!route.owner || route.demo)) {
+    const practice = !route.owner && link({ owner: true, demo: true, sample: route.stand }, 'inline',
+      t('Probar como negocio', 'Try as owner'), icon('right', 16));
     banners.push(el('div', 'banner',
       el('div', 'container notice-inner',
         icon('info', 17),
         el('span', '', t('Ejemplo · Negocios y precios ficticios. Sin pedidos reales.',
-          'Sample · Fictional places and prices. No real orders.')),
-        !route.owner && link({ owner: true, demo: true, sample: route.stand }, 'inline',
-          t('Probar como negocio', 'Try as owner'), icon('right', 16)))));
+          'Sample · Fictional places and prices. No real orders.'), route.demo && practice),
+        route.demo ? link({ demo: false }, 'inline', t('Ver negocios publicados', 'View live listings')) : practice)));
   }
   if (!route.counter && feed.offline && !route.owner) {
     banners.push(el('div', 'banner offline', el('div', 'container notice-inner',
@@ -299,10 +295,12 @@ function guideInfo() {
 
 function privacy() {
   dialog(t('Tus datos', 'Your data'), el('div', 'stack',
-    el('p', '', t('Puedes consultar la guía sin cuenta ni ubicación. Los favoritos y las pruebas se guardan en este navegador. La selección se borra al cerrar la página.',
-      'Browse without an account or location access. Favorites and practice changes stay in this browser. Your selection clears when the page closes.')),
-    el('p', '', t('Los datos que escribes en Al pedir se quedan en esta pestaña. Al compartir el enlace se abre la herramienta sin tu pedido. Confirma los precios con el negocio. No procesamos pedidos ni pagos.',
-      'Entries in At the counter stay in this tab. Sharing its link opens the tool without your order. Confirm prices with the business. We do not process orders or payments.')),
+    el('p', '', t('Puedes consultar la guía sin cuenta ni ubicación. Los favoritos y las pruebas se guardan en este navegador. Los pedidos sin guardar se borran al recargar.',
+      'Browse without an account or location access. Favorites and practice changes stay in this browser. Reloading clears unsaved drafts.')),
+    el('p', '', t('Al pedir solo guarda un pedido si tú lo eliges. Quien use este perfil del navegador puede ver la fecha, el título, los artículos, las cantidades, los precios y tus preferencias. No se guardan el efectivo, el reparto ni artículos sin agregar. Borra tus pedidos en Pedidos guardados o elimina los datos del sitio.',
+      'The counter saves an order only when you ask. Anyone using this browser profile can see the date, label, items, quantities, prices and requests. Cash, splits and unfinished items stay out of saved orders. Delete saved orders in the counter or clear site data.')),
+    el('p', '', t('Al compartir el enlace se abre la herramienta sin tu pedido. Confirma los precios en el puesto. No procesamos pedidos ni pagos.',
+      'A shared link opens the tool without your order. Confirm prices at the stand. We do not process orders or payments.')),
     el('p', '', t('Vercel aloja la página y Supabase proporciona el menú y el acceso a negocios. Pueden registrar datos técnicos de la solicitud, como la dirección IP. No usamos publicidad ni rastreadores de terceros.',
       'Vercel hosts the page. Supabase provides the listing feed and owner sign-in. These providers may log technical information such as an IP address. We use no advertising or third-party tracking.')),
     el('p', '', t('Al abrir Mapas o WhatsApp, se aplican sus políticas. WhatsApp recibe el texto como borrador y tú decides si lo envías.',
@@ -348,6 +346,7 @@ function render(jump = true) {
   } else if (route.welcome) welcomePage();
   else homePage();
   lastPulse = pulse();
+  lastMenu = selectedMenu(feed, route.stand);
   if (jump) {
     main.focus({ preventScroll: true });
     window.scrollTo(0, 0);
@@ -355,6 +354,10 @@ function render(jump = true) {
 }
 
 function repaintPage() {
+  if (route.stand && modalVisible() && lastMenu !== selectedMenu(feed, route.stand)) {
+    close();
+    toast(t('El menú cambió. Revisa tu selección.', 'The menu changed. Check your selection.'));
+  }
   const field = document.activeElement;
   const focused = field?.getAttribute('data-focus');
   const cursor = focused === 'search' ? field.selectionStart : null;
@@ -420,6 +423,9 @@ function priceHint(stand, status) {
 
 function card(row) {
   const { stand, status, deal } = row;
+  const match = !deal && bestMenuItem(stand, status, filters.query);
+  const price = match && status.unavailable.includes(match.id) ? t('Agotado', 'Sold out') :
+    match ? money(match.price) + ' MXN' : priceHint(stand, status);
   const to = { stand: stand.id, demo: feed.demo };
   const display = link(to, 'place-body',
     el('div', 'poster', art(stand)),
@@ -428,9 +434,8 @@ function card(row) {
       title(stand.name, 'h3'),
       deal
         ? el('p', 'deal', deal.count + ' × ' + local(deal.item.name))
-        : el('p', 'tagline', local(stand.tagline)),
-      el('div', 'price-row', el('strong', '', deal ? money(deal.total) + ' MXN' :
-        priceHint(stand, status)), icon('right', 19))));
+        : el('p', 'tagline', local(match ? match.name : stand.tagline)),
+      el('div', 'price-row', el('strong', '', deal ? money(deal.total) + ' MXN' : price), icon('right', 19))));
   return el('article', 'place', display, favoriteButton(stand));
 }
 
@@ -519,7 +524,8 @@ function homePage() {
   const caption = el('div', 'catalogue-note',
     el('small', '', t('Precios en pesos mexicanos. Horarios de Playa del Carmen.',
       'Prices in Mexican pesos. Times in Playa del Carmen.')),
-    shareTools(href({ demo: feed.demo }), t('Selvanova en Hola Local', 'Selvanova on Hola Local')));
+    // A temporary fallback to examples should never lock a shared guide to demo mode.
+    shareTools(href(), t('Selvanova en Hola Local', 'Selvanova on Hola Local')));
   refreshCards();
   main.replaceChildren(...[route.saved && back(), intro, tools, status, count, grid, caption, firstNight].filter(Boolean));
 }
@@ -610,7 +616,7 @@ function phrases() {
 function welcomePage() {
   const heading = t('Tu primera noche', 'Your first night');
   pageTitle(heading);
-  const url = href({ welcome: true, demo: feed.demo });
+  const url = href({ welcome: true });
   main.replaceChildren(
     el('div', 'bar', back(), shareTools(url, heading + ' · Selvanova')),
     el('section', 'welcome-grid',
@@ -860,10 +866,7 @@ function pulse() {
 function tick() {
   if (!feed || document.hidden || route.owner || route.counter) return;
   document.querySelectorAll('[data-clock]').forEach(el => { el.textContent = localClock(Date.now()); });
-  if (lastPulse !== pulse()) {
-    if (route.stand && modalVisible()) close();
-    repaintPage();
-  }
+  if (lastPulse !== pulse()) repaintPage();
   if (!route.demo && Date.now() - lastRefresh > 60_000) {
     lastRefresh = Date.now();
     reload();
@@ -875,7 +878,6 @@ window.addEventListener('online', () => { if (!route.owner && !route.counter) re
 window.addEventListener('offline', () => {
   if (!feed || route.owner || route.counter) return;
   feed = { ...feed, offline: true };
-  if (route.stand && modalVisible()) close();
   repaintPage();
 });
 window.addEventListener('storage', event => {
@@ -883,7 +885,6 @@ window.addEventListener('storage', event => {
   if (event.key === 'hola-local.samples' && feed.demo) {
     changes = readSamples();
     feed = simulated(baseFeed, changes);
-    if (modalVisible() && route.stand) close();
     repaintPage();
   } else if (event.key === 'hola-local.' + savedKey()) {
     favorites = new Set(storageRead(savedKey()));

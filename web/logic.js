@@ -99,11 +99,25 @@ export function statusOf(stand, { offline, demo }, now = Date.now()) {
     return { state: 'unknown', open: false, paused: false, unavailable: [] };
   }
 
+  const unavailable = stand.unavailable || [];
+  const empty = stand.status === 'open' && stand.items?.length > 0 &&
+    stand.items.every(item => unavailable.includes(item.id));
+  const state = empty ? 'sold_out' : stand.status;
   return {
-    state: stand.status, open: stand.status === 'open', paused: stand.status !== 'open',
-    unavailable: stand.status === 'open' ? (stand.unavailable || []) : [],
+    state, open: state === 'open', paused: state !== 'open',
+    unavailable: state === 'open' ? unavailable : [],
     until, checked
   };
+}
+
+// Only the listing being shown can invalidate a customer's handoff. A local
+// clock transition can change its effective status even before the next fetch.
+export function selectedMenu(feed, id, now = Date.now()) {
+  if (!id) return null;
+  const stand = feed?.stands.find(s => s.id === id);
+  if (!stand) return null;
+  const status = statusOf(stand, feed, now);
+  return JSON.stringify([feed.demo, !feed.demo && feed.offline, stand, status.state, status.scheduled]);
 }
 
 const normalize = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -118,17 +132,36 @@ export function matches(stand, query) {
   return words(query).every(part => haystack.includes(part));
 }
 
-export function meal(stand, status, people, query = '') {
-  if (status.paused || stand.kind !== 'food' || !Number.isInteger(people) ||
-      people < 1 || people > PEOPLE_LIMIT) return null;
-  const choices = stand.items.filter(i => i.meal &&
+// Match the intended dish before checking stock and price. An unavailable
+// "mushroom quesadilla" must not turn into a cheaper squash blossom order.
+export function bestMenuItem(stand, status, query = '', mealOnly = false) {
+  if (status.paused) return null;
+  const terms = [...new Set(words(query))];
+  if (!terms.length && !mealOnly) return null;
+  const choices = stand.items.filter(i => (!mealOnly || i.meal) &&
     Number.isSafeInteger(i.price) && i.price > 0);
-  const wanted = words(query);
-  const found = choices.filter(item =>
-    wanted.some(term => normalize(translated(item.name)).includes(term)));
-  const available = found.length ? found : choices;
-  const item = available.filter(i => !status.unavailable.includes(i.id))
-    .sort((a, b) => a.price - b.price)[0];
+  const ranked = choices.map(item => {
+    const name = normalize(translated(item.name));
+    const detail = normalize(translated(item.detail));
+    let matched = 0, named = 0;
+    for (const term of terms) {
+      if (name.includes(term)) { named++; matched++; }
+      else if (detail.includes(term)) matched++;
+    }
+    return { item, matched, named, sold: status.unavailable.includes(item.id) };
+  });
+  const [best] = ranked.sort((a, b) => b.matched - a.matched || b.named - a.named ||
+    Number(a.sold) - Number(b.sold) || a.item.price - b.item.price);
+  // Place and landmark searches can use the cheapest available meal. A regular
+  // search card highlights a dish only if at least one term matched that dish.
+  if (!best || (mealOnly ? best.sold : !best.matched)) return null;
+  return best.item;
+}
+
+export function meal(stand, status, people, query = '') {
+  if (stand.kind !== 'food' || !Number.isInteger(people) ||
+      people < 1 || people > PEOPLE_LIMIT) return null;
+  const item = bestMenuItem(stand, status, query, true);
   return item ? { item, count: people, total: item.price * people } : null;
 }
 

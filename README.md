@@ -12,8 +12,9 @@ Hola Local is a bilingual neighborhood pilot for people who live here, people vi
 
 - **At any stand** choose *Build an order* or *Armar pedido*. Enter the name and unit price from the sign. Two tacos at 35 pesos each cost 70 pesos. With 200 pesos, the change is 130. The Spanish order card leaves out the cash and the split.
 - **For dinner** open the [examples](https://hola-local-playa.vercel.app/?demo=1&lang=en), set two people and 200 MXN, then choose Taquitos del Sol. Two orders of three tacos cost 150. Add two hibiscus drinks to reach 200. No payment or order is sent.
-- **For a regular** save a place, revisit it and check the latest prices. The iPhone app can also remember a usual order on the device. A changed item or price needs review.
-- **For an owner** try a rain break, an item sellout, a new price or a closure tomorrow. These practice changes stay in the demo. Approved owners use a [browser sign-in](https://hola-local-playa.vercel.app/?owner=1&lang=es) on their own phone.
+- **For a regular** save up to eight personal counter orders on this iPhone or browser. Check the prices against the sign before using a saved order again. Cash, the split and unfinished items stay out of storage. A linked menu also supports favorites and saved combinations in the iPhone app.
+- **For an owner** [make a downloadable menu](https://hola-local-playa.vercel.app/menu.html?lang=es) with up to ten items in Spanish and optional English. Save an image for the counter and a JSON file to make changes later. Creating a menu runs in your browser. It does not publish or enroll the stand.
+- **For an approved listing** try a rain break, an item sellout, a new price or a closure tomorrow. These practice changes stay in the demo. Approved owners use a [browser sign-in](https://hola-local-playa.vercel.app/?owner=1&lang=es) on their own phone.
 
 An owner approves both languages and can export or withdraw the listing. Availability expires after 30 minutes to four hours. Future hours are plans. A real menu needs another review after 30 days. Listings with equal availability rotate daily in local time. There are no sponsored positions or commissions.
 
