@@ -34,6 +34,7 @@ struct OwnerDesk: View {
 
     @EnvironmentObject private var market: MarketStore
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var route: OwnerDeskRoute?
     @State private var pending: OwnerDeskShift?
     @State private var working = false
@@ -80,8 +81,8 @@ struct OwnerDesk: View {
                 if let profile = snapshot.profile, !version.isEmpty {
                     if let stand = active {
                         if renewSoon { renewal(profile, inactive: false) }
-                        shiftPanel(stand)
                         businessTools
+                        shiftPanel(stand)
                         customerLinks(profile, stand: stand)
                         hoursPanel(stand)
                         inventory(stand, profile: profile)
@@ -177,29 +178,30 @@ struct OwnerDesk: View {
     }
 
     private var businessTools: some View {
-        VStack(spacing: 0) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
             Button { open(.book) } label: {
-                toolLabel("book.closed.fill", t("Ventas y gastos", "Sales & expenses"),
-                          t("Registro privado en pesos", "Private records in pesos"))
-            }.accessibilityIdentifier("owner-book")
-            Divider()
+                toolLabel("book.closed.fill", t("Ventas y gastos", "Sales & expenses"), .mango)
+            }
+            .accessibilityHint(t("Registro privado en pesos", "Private records in pesos"))
+            .accessibilityIdentifier("owner-book")
             Button { open(.channels) } label: {
-                toolLabel("link", t("Pedidos", "Order links"),
-                          t("Enlaces para tus clientes", "Links for your customers"))
-            }.accessibilityIdentifier("owner-channels")
-        }.padding(.horizontal, 14).buttonStyle(.plain).borderPaper()
+                toolLabel("link", t("Pedidos", "Order links"), .leaf)
+            }
+            .accessibilityHint(t("Enlaces y mensajes de ejemplo", "Ordering links and sample messages"))
+            .accessibilityIdentifier("owner-channels")
+        }.buttonStyle(.plain)
     }
 
-    private func toolLabel(_ symbol: String, _ title: String, _ caption: String) -> some View {
-        HStack(spacing: 12) {
-            Pebble(symbol: symbol, shade: .leaf, ink: .lagoon)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline)
-                Text(caption).font(.footnote).foregroundStyle(Color.slate)
-            }.multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.subheadline.bold()).foregroundStyle(Color.slate)
-        }.padding(.vertical, 12).contentShape(Rectangle())
+    private func toolLabel(_ symbol: String, _ title: String, _ color: Color) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.subheadline.bold()).multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(color, in: RoundedRectangle(cornerRadius: 16))
+            .contentShape(Rectangle())
     }
 
     private func customerLinks(_ profile: SetupProfile, stand: Stand?) -> some View {
@@ -298,6 +300,7 @@ struct OwnerDesk: View {
                             Button { failure = nil; success = nil } label: {
                                 Image(systemName: "xmark").frame(width: 44, height: 44)
                             }.accessibilityLabel(t("Cerrar aviso", "Dismiss message"))
+                                .accessibilityIdentifier("owner-dismiss-message")
                         }
                     }
                     if onDesk, let pending = pendingHere, let stand = active {

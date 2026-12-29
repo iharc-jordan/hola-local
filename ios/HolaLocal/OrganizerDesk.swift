@@ -365,14 +365,23 @@ struct OrganizerDesk: View {
                        "The listing and contact details go public only if the owner accepts on their phone. They can hide it anytime. A review is required every 30 days."))
                     .font(.subheadline).foregroundStyle(Color.slate)
             }
-            Toggle(isOn: $consent) {
-                Text(practice ? t("Revisé el ejemplo y quiero ensayar el alta.",
-                                  "I reviewed the sample and want to practice enrollment.") :
-                     t("Verifiqué en persona quién administra el negocio. Revisamos la ficha y autorizó preparar el acceso.",
-                       "I verified the owner in person. We reviewed the listing and they authorized this handoff."))
-                    .font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            Button { consent.toggle() } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: consent ? "checkmark.square.fill" : "square")
+                        .font(.title2).foregroundStyle(Color.lagoon).accessibilityHidden(true)
+                    Text(practice ? t("Revisé el ejemplo y quiero ensayar el alta.",
+                                      "I reviewed the sample and want to practice enrollment.") :
+                         t("Verifiqué en persona quién administra el negocio. Revisamos la ficha y autorizó preparar el acceso.",
+                           "I verified the owner in person. We reviewed the listing and they authorized this handoff."))
+                        .font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(15).borderPaper(16).contentShape(Rectangle())
             }
-            .padding(15).borderPaper(16).accessibilityIdentifier("organizer-consent")
+            .buttonStyle(.plain)
+            .accessibilityValue(consent ? t("Confirmado", "Confirmed") : t("Sin confirmar", "Not confirmed"))
+            .accessibilityAddTraits(consent ? [.isSelected] : [])
+            .accessibilityIdentifier("organizer-consent")
             Button { issue() } label: {
                 LargeAction(label: t("Generar QR privado", "Create private QR"), symbol: "lock.fill")
             }

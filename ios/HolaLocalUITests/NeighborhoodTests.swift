@@ -81,6 +81,7 @@ final class NeighborhoodTests: XCTestCase {
 
     func testTomorrowHoursDoNotChangeCurrentAvailability() {
         let app = launch("en-merchant")
+        tap("desk-practice", app)
         tap("Hours", app)
         tap("Closed", app)
         tap("apply-schedule", app)

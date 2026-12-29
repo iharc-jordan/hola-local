@@ -11,9 +11,20 @@ final class DeskTests: XCTestCase {
         return app
     }
 
+    // Only the offline, fictional simulator scene is running in these tests.
+    private func recordScreen(_ label: String) {
+        let shot = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                 uniformTypeIdentifier: "public.png")
+        shot.name = label + ".png"
+        shot.lifetime = .deleteOnSuccess
+        add(shot)
+    }
+
     private func tap(_ id:String,_ app:XCUIApplication,file:StaticString=#filePath,line:UInt=#line) {
         let target=app.buttons[id].firstMatch
-        XCTAssertTrue(target.waitForExistence(timeout:10),"Missing \(id)",file:file,line:line)
+        let found = target.waitForExistence(timeout:12)
+        if !found { recordScreen("missing-"+id) }
+        XCTAssertTrue(found,"Missing \(id)",file:file,line:line)
         target.tap()
     }
 
@@ -40,12 +51,17 @@ final class DeskTests: XCTestCase {
         let issue=app.buttons["organizer-issue"].firstMatch
         XCTAssertTrue(issue.waitForExistence(timeout:8))
         XCTAssertFalse(issue.isEnabled)
-        let consent=app.switches["organizer-consent"].firstMatch
-        XCTAssertTrue(consent.waitForExistence(timeout:8))
-        consent.coordinate(withNormalizedOffset:CGVector(dx:0.92,dy:0.5)).tap()
+        tap("organizer-consent",app)
+        recordScreen("consent")
+        XCTAssertTrue(issue.isEnabled)
+        tap("organizer-consent",app)
+        XCTAssertFalse(issue.isEnabled)
+        tap("organizer-consent",app)
         XCTAssertTrue(issue.isEnabled)
         tap("organizer-issue",app)
-        XCTAssertTrue(app.images["organizer-owner-qr"].firstMatch.waitForExistence(timeout:12))
+        let issued = app.images["organizer-owner-qr"].firstMatch.waitForExistence(timeout:12)
+        if !issued { recordScreen("handoff") }
+        XCTAssertTrue(issued)
         XCTAssertFalse(app.staticTexts["organizer-pin"].exists)
         tap("organizer-show-pin",app)
         XCTAssertTrue(app.staticTexts["organizer-pin"].waitForExistence(timeout:8))
@@ -65,6 +81,7 @@ final class DeskTests: XCTestCase {
         tap("owner-status-open",app)
         tap("owner-publish",app)
         XCTAssertTrue(app.staticTexts["owner-success"].firstMatch.waitForExistence(timeout:8))
+        tap("owner-dismiss-message",app)
         tap("owner-book",app)
         tap("sales-open",app)
         tap("sales-open-save",app)
