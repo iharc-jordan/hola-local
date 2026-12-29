@@ -132,7 +132,8 @@ function authService({authBase,adminKey,publicKey,fetcher=fetch}){
 }
 
 function asIdentity(user) {
-  return {login:user.login,role:user.kind,practice:user.practice};
+  return {login:user.login,role:user.kind,practice:user.practice,
+    ...(user.kind==='owner'?{allowAssist:!!user.sponsor&&user.allow_assist===true,hasSponsor:!!user.sponsor}:{})};
 }
 
 export function createDesk(opts){
@@ -208,8 +209,9 @@ export function createDesk(opts){
     const id=await auth.create(body.password);track(id);
     const recovery=random(20);
     const hash=await digest('recovery:'+recovery);
-    const [user]=await tx`insert into hola.desk_accounts(user_id,login,kind,practice,backup,sponsor)
-      values(${id},${login},${kind},${practice},${hash},${sponsor}) returning *`;
+    const allow=kind==='owner'&&!!sponsor&&body.allowAssist===true;
+    const [user]=await tx`insert into hola.desk_accounts(user_id,login,kind,practice,backup,sponsor,allow_assist)
+      values(${id},${login},${kind},${practice},${hash},${sponsor},${allow}) returning *`;
     return {user,recovery};
   }
   async function replace(tx,user,body){
@@ -256,13 +258,13 @@ export function createDesk(opts){
       or (purpose='create' and issued>now()-interval '48 hours')) order by issued desc`;
     const [draft]=await tx`select profile,version,updated from hola.desk_drafts
       where user_id=${user.user_id} and updated>now()-interval '48 hours'`;
-    const businesses=await tx`select c.id,c.profile->>'name' as name,c.profile->>'art' as art,
+    const businesses=await tx`select a.allow_assist as "allowAssist",c.id,c.profile->>'name' as name,c.profile->>'art' as art,
       c.revision as version,c.verified_at+interval '720 hours' as "expiresAt",
       case when c.state='withdrawn' then 'withdrawn' when c.verified_at+interval '720 hours'<=now()
         then 'expired' else 'active' end as state
       from hola.cards c join hola.owners o on o.id=c.id join hola.desk_accounts a on a.user_id=o.user_id
       where c.practice=${user.practice} and a.practice=${user.practice} and a.kind='owner'
-        and (not a.practice or a.sponsor=${user.user_id})
+        and a.sponsor=${user.user_id}
       order by c.approved_at desc limit 250`;
     return {pending,draft:draft||null,businesses};
   }
@@ -274,11 +276,12 @@ export function createDesk(opts){
     let profile=b.profile,login,purpose;
     if(b.action==='assist'){
       check(slug.test(text(b.id)));
-      const [record]=await tx`select e.profile,a.login,c.revision from hola.owners o
+      const [record]=await tx`select e.profile,a.login,c.revision,a.allow_assist from hola.owners o
         join hola.desk_accounts a on a.user_id=o.user_id join hola.effective_profiles e on e.id=o.id
         join hola.cards c on c.id=o.id where c.id=${b.id} and c.practice=${user.practice}
-          and a.practice=${user.practice} and a.kind='owner' and (not a.practice or a.sponsor=${user.user_id}) for update of c`;
-      check(record&&record.revision===b.version,409,'changed');
+          and a.practice=${user.practice} and a.kind='owner' and a.sponsor=${user.user_id} for update of a,c`;
+      check(record?.allow_assist,403,'forbidden');
+      check(record.revision===b.version,409,'changed');
       profile=record.profile;
       login=record.login;
       purpose='recover';
@@ -316,9 +319,16 @@ export function createDesk(opts){
     const token=normalized(b.token);
     check(invitation.test(token)&&/^[0-9]{6}$/.test(text(b.pin)),400,'ticket');
     const hash=await digest('ticket:'+token),verify=await digest('pin:'+token+':'+b.pin);
+    // Claim an assisted recovery in the same account -> ticket lock order
+    // used by the owner for revocation, reset and password changes.
+    if(b.action==='accept')await tx`select a.user_id from hola.desk_accounts a
+      join hola.desk_tickets t on t.login=a.login and t.organizer=a.sponsor
+      where t.digest=${hash} and t.purpose='recover' for update of a`;
     const [ticket]=await tx`select t.*,a.practice,(t.pin_digest=${verify}) as matches
       from hola.desk_tickets t join hola.desk_accounts a on a.user_id=t.organizer
-      where t.digest=${hash} and a.kind='organizer' and t.ends>clock_timestamp() and t.failures<5 for update of t`;
+      where t.digest=${hash} and a.kind='organizer' and t.ends>clock_timestamp() and t.failures<5
+      and (t.purpose='create' or exists(select 1 from hola.desk_accounts u where u.login=t.login
+        and u.sponsor=t.organizer and u.allow_assist and u.kind='owner')) for update of t`;
     check(ticket,410,'expired');
     if(!ticket.matches){
       await tx`update hola.desk_tickets set failures=failures+1 where id=${ticket.id}`;
@@ -336,10 +346,11 @@ export function createDesk(opts){
       await review(tx,enrolled.user,profile);
     }else{
       const user=await userByLogin(tx,login,true);
-      check(user&&user.kind==='owner'&&user.practice===practice,409,'changed');
+      check(user&&user.kind==='owner'&&user.practice===practice&&user.allow_assist&&user.sponsor===ticket.organizer,409,'changed');
       const owned=await current(tx,user);
       check(owned.profile.id===ticket.stand_id,409,'changed');
-      enrolled=await replace(tx,user,b);
+      await tx`update hola.desk_accounts set allow_assist=false where user_id=${user.user_id}`;
+      enrolled=await replace(tx,{...user,allow_assist:false},b);
     }
     await tx`delete from hola.desk_tickets where id=${ticket.id}`;
     return {...await session(tx,enrolled.user,b.remember),recovery:enrolled.recovery,id:ticket.stand_id};
@@ -518,7 +529,9 @@ export function createDesk(opts){
       if(actor.kind==='organizer'&&Math.random()<0.1)await prune();
       return snapshot(sql,actor);
     }
-    if(['change','backup','delete'].includes(action)){
+    if(action==='assist')check(actor.kind==='organizer',403,'forbidden');
+    if(action==='assistance')check(actor.kind==='owner',403,'forbidden');
+    if(['change','backup','delete','assistance','assist'].includes(action)){
       await limit('verify:'+actor.user_id,12,600);
       await auth.verify(actor,b.current);
     }
@@ -542,6 +555,14 @@ export function createDesk(opts){
         await tx`delete from hola.desk_accounts where user_id=${user.user_id}`;
         await tx`insert into hola.desk_retire(user_id) values(${user.user_id}) on conflict do nothing`;
         return {_clear:true};
+      }
+      if(action==='assistance'){
+        check(typeof b.allowAssist==='boolean');
+        check(!b.allowAssist||user.sponsor,403,'forbidden');
+        const [changed]=await tx`update hola.desk_accounts set allow_assist=${b.allowAssist}
+          where user_id=${user.user_id} returning *`;
+        if(!b.allowAssist)await tx`delete from hola.desk_tickets where purpose='recover' and login=${user.login}`;
+        return snapshot(tx,changed);
       }
       if(action==='backup'){
         const recovery=random(20);
@@ -595,8 +616,8 @@ export function createDesk(opts){
         check(slug.test(text(b.id))&&uuid.test(text(b.version))&&b.confirm===true);
         const locked=await tx`update hola.cards set state='withdrawn',minutes=null,unavailable='{}',posted_at=statement_timestamp()
           where id=${b.id} and practice=${user.practice} and revision=${b.version} and state<>'withdrawn'
-          and (not practice or id in (select o.id from hola.owners o join hola.desk_accounts a on a.user_id=o.user_id
-            where a.sponsor=${user.user_id} and a.practice)) returning id`;
+          and id in (select o.id from hola.owners o join hola.desk_accounts a on a.user_id=o.user_id
+            where a.sponsor=${user.user_id} and a.practice=${user.practice}) returning id`;
         check(locked.length,409,'changed');
         await tx`delete from hola.desk_tickets where stand_id=${b.id}`;
         await tx`delete from hola.desk_views where stand_id=${b.id}`;

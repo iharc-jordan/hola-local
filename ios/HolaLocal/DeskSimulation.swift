@@ -14,6 +14,7 @@ final class DeskSimulation {
     private var version = UUID().uuidString.lowercased()
     private let f = ISO8601DateFormatter()
     private var current: [String:Any]?
+    private var assistanceEnabled = false
 
     private func value<T:Encodable>(_ item:T) throws -> Any {
         let encoder = JSONEncoder()
@@ -48,6 +49,9 @@ final class DeskSimulation {
                 owner=try decoder.decode(Stand.self,from:JSONSerialization.data(withJSONObject:example))
             }
             guard var stand=owner else { throw DeskFailure(code:"invalid",en:market.en) }
+            if command=="assistance", let value=input["allowAssist"] as? Bool {
+                assistanceEnabled=value
+            }
             if command=="book" { return try shift(input,stamp:stamp) }
             if command=="trial" {
                 return try .decode(["id":stand.id, "ends":f.string(from:Date().addingTimeInterval(1200)),
@@ -68,6 +72,7 @@ final class DeskSimulation {
             }
             owner=stand
             return try .decode(["role":"owner","practice":true,"login":"test-owner",
+                "hasSponsor":true,"allowAssist":assistanceEnabled,
                 "state":"active","stand":try value(stand),"profile":try value(SetupProfile.from(stand)),
                 "version":version,"expiresAt":f.string(from:Date().addingTimeInterval(86400*30)),
                 "verifiedAt":stamp])

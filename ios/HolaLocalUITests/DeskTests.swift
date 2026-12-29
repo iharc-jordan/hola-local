@@ -102,6 +102,16 @@ final class DeskTests: XCTestCase {
         XCTAssertFalse(rappi.exists)
     }
 
+    func testInPersonRecoveryNeedsOwnerPassword() {
+        let app=start("es-merchant-owner")
+        tap("owner-account",app)
+        tap("desk-assistance",app)
+        let button=app.buttons["desk-assistance-confirm"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout:8))
+        XCTAssertFalse(button.isEnabled)
+        XCTAssertTrue(app.secureTextFields["desk-assistance-current"].firstMatch.waitForExistence(timeout:6))
+    }
+
     func testActivationAndAccountTools() {
         let app=start("en-merchant")
         tap("desk-activate",app)

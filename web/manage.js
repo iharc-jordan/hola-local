@@ -182,6 +182,12 @@ window.addEventListener('online',checkNetwork);
 window.addEventListener('offline',checkNetwork);
 window.addEventListener('beforeunload',e=>{if(dirty||main.lastElementChild?.hasUnsavedChanges?.()){e.preventDefault();e.returnValue=''}});
 window.addEventListener('pageshow',event=>{if(event.persisted)location.replace(base())});
+// A new QR can open in the same browser tab that already shows the sign-in
+// page. A fragment-only navigation doesn't rerun the module on its own.
+window.addEventListener('hashchange',()=>{
+  const params=new URLSearchParams(location.hash.slice(1));
+  if(['claim','view','activate','login'].some(key=>params.has(key)))location.reload();
+});
 const later=(f,ms)=>{const handle=setInterval(f,ms);disposers.push(()=>clearInterval(handle))};
 function leaveSales(){
   return !main.lastElementChild?.hasUnsavedChanges?.()||confirm(t('¿Salir sin guardar los cambios pendientes?','Leave without saving unfinished changes?'));
@@ -197,8 +203,8 @@ function renderFooter(test=false){
         'Supabase stores your account, permissions, sessions and listing. A cookie keeps you signed in until you sign out or it expires. No ads or customer tracking.')),
       p(t('Las ventas, gastos y cierres de turno se guardan en privado para esa cuenta. No incluyas datos de clientes. Protege tus archivos descargados. Ocultar la ficha conserva el historial.',
         'Your sales, expenses and shift totals are private to the owner account. Leave out customer details. Protect downloaded files. Hiding a listing keeps your history.')),
-      p(t('En Cuenta puedes descargar tus datos o eliminar el acceso, la ficha y las ventas. En fichas públicas se conserva la constancia de aprobación sin el menú. Si pierdes tu código, pide ayuda en persona al organizador.',
-        'Open Account to export records or delete your account, listing and sales. Public listings retain an approval record without the menu. If you lose your backup, ask the organizer in person.'))));
+      p(t('En Cuenta puedes descargar tus datos o eliminar el acceso, la ficha y las ventas. En fichas públicas se conserva la constancia de aprobación sin el menú. Solo se puede pedir ayuda para recuperar la cuenta si activaste antes esa opción.',
+        'Open Account to export records or delete your account, listing and sales. Public listings retain an approval record without the menu. The organizer can only help restore access if you enabled that option in advance.'))));
 }
 
 function page(render,contents,opts={}){
@@ -299,7 +305,8 @@ function login(){
       title(t('Tu negocio, al día','Run your business')),
       p(t('Actualiza precios, avisa si ya abriste y comparte tu menú desde cualquier teléfono o computadora.',
         'Change a price, let people know you’re open and share your menu from any phone or computer.')),
-      art('stand')),
+      art('stand'),hint(t('Prueba personal con datos ficticios. Las fichas de práctica permanecen privadas.',
+        'This personal test uses fictional businesses. Practice listings stay private.'))),
     panel(sub(t('Entrar a mi negocio','Sign in')),
       form(async data=>{
         alias=data.get('login').trim().toLowerCase();
@@ -323,8 +330,8 @@ function reset(){
         await enter(await api('reset',{login:data.get('login'),recovery,...credentials(data)}));
       },username(),codeField('recovery',t('Código de recuperación','Recovery code')),newPassword(),remember(),
         submit('set-password',t('Cambiar contraseña','Reset password'))),
-      hint(t('¿También perdiste el código? Pide un nuevo QR de recuperación en persona a quien te registró.',
-        'Lost your code too? Meet your organizer in person for a new recovery QR.')),
+      hint(t('¿Perdiste el código? Si aún tienes acceso, abre Cuenta y reemplázalo. Si activaste la recuperación presencial, pide otro QR en persona a quien te registró.',
+        'Lost your code? Replace it in Account if you’re still signed in. If you enabled in-person recovery, meet the original organizer for a recovery QR.')),
       btn('back',t('Volver a entrar','Back to sign in'),login,'line'))));
 }
 function activate(token){
@@ -393,9 +400,15 @@ function claimReview(token,pin,details){
     p(t('Elige tu contraseña sin mostrársela a nadie. No necesitas correo ni instalar una app.',
       'Choose your own password in private. No email or app installation needed.')),
     form(async data=>{
-      const out=await api('accept',{token,pin,version:details.version,...credentials(data),...consent});
+      const out=await api('accept',{token,pin,version:details.version,...credentials(data),...consent,
+        allowAssist:!recover&&data.has('allow-assist')});
       await enter(out);
     },el('input',{type:'hidden',value:details.login,autocomplete:'username'}),newPassword(),remember(),
+      recover?hint(t('La recuperación presencial se desactivará al terminar. Puedes volver a activarla en Cuenta.',
+        'In-person recovery turns off after this reset. You can enable it again in Account.')):
+        el('details',{class:'disclose'},el('summary',{},t('Recuperación presencial · Opcional','In-person recovery · Optional')),
+          p(assistWarning()),check('allow-assist',t('Autorizo al organizador de confianza a restablecer mi acceso una vez.',
+            'Allow my trusted organizer to reset this account once.'),false)),
       check('approve',recover?t('Confirmo que este negocio es mío. Quiero cambiar mi contraseña y cerrar las demás sesiones.',
         'This is my business. Reset my password and sign out all other devices.'):details.practice?t('Revisé estos datos de prueba. Entiendo que no se publicarán.','I reviewed the test data and understand it stays private.'):consentCopy()),
       hint(recover?t('La ficha no cambia.','Your listing stays the same.'):t('Puedes ocultarla o quitarla en cualquier momento desde Cuenta.','You can hide or delete it at any time under Account.')),
@@ -589,7 +602,7 @@ function approval(profile,{pending=null,owner=false}={}){
   const repeat=()=>approval(profile,{pending,owner});
   const isDraft=actor.draft?.profile.id===profile.id;
   const privateOnly=owner&&actor.state!=='active';
-  const controls=panel(sub(owner?t('Confirma tu ficha','Confirm your listing'):t('Con la persona dueña','With the owner')),
+  const controls=panel(sub(owner?t('Confirma tu ficha','Confirm your listing'):actor.practice?t('Ensaya la entrega','Practice the handoff'):t('Con la persona dueña','With the owner')),
     p(owner?(actor.practice?t('Estos datos se quedan dentro de la prueba privada.','These details remain in the private test.'):t('Al publicar, se mostrarán estos precios y datos de contacto.',
       'If you publish, these prices and contact details will be public.')):
       actor.practice?t('Usa nombres, ubicación y precios de ejemplo. Practica con un segundo dispositivo o una ventana privada.','Use a sample name, place and prices. Try the handoff on another device or a private browser window.'):
@@ -611,9 +624,12 @@ function approval(profile,{pending=null,owner=false}={}){
         dirty=false;handoff(hand);
       }
     },
-    check('approve',owner?(actor.practice?t('Revisé la ficha y quiero guardar los cambios de la prueba privada.','I reviewed the details and want to update my private test.'):consentCopy()):t('Estoy con la persona responsable del negocio. Revisamos la ficha y me autorizó a entregarle el acceso.',
+    check('approve',owner?(actor.practice?t('Revisé la ficha y quiero guardar los cambios de la prueba privada.','I reviewed the details and want to update my private test.'):consentCopy()):
+      actor.practice?t('Revisé el ejemplo. Quiero probar la entrega privada del acceso.','I checked the example and want to try the private handoff.'):
+      t('Estoy con la persona responsable del negocio. Revisamos la ficha y me autorizó a entregarle el acceso.',
       'I’m with the person responsible for this business. We checked the listing together and they approved the handoff.')),
     owner?hint(actor.practice?t('Esta prueba privada dura 30 días.','The private rehearsal lasts 30 days.'):t('Tu ficha será visible durante los próximos 30 días.','Your listing will be visible for the next 30 days.')):
+      actor.practice?hint(t('Escanea el QR en otro dispositivo. La ficha quedará en modo de prueba.','Scan on another device. The listing will stay in practice mode.')):
       hint(t('Todavía no se publica. El negocio debe confirmar con su propio teléfono.',
         'Still private. The owner must confirm on their own phone.')),
     submit(owner?'save':'issue',owner?(actor.practice?t('Guardar y activar la prueba','Save and activate test'):t('Guardar y renovar 30 días','Save and renew for 30 days')):t('Crear QR privado','Create private QR'))),
@@ -735,9 +751,11 @@ function businessActions(b){
   const assist=()=>page(assist,narrow(tag(t('Recuperación presencial','In-person recovery')),
     title(b.name),panel(p(t('Úsalo solo si la persona perdió su contraseña y su código de recuperación. Al confirmar el cambio, se cerrarán las demás sesiones del negocio.',
       'Only use this if the owner lost their password and recovery code. Confirming the change signs out all their other devices.')),
-      form(async()=>{
-        handoff(await api('assist',{id:b.id,version:b.version,...consent}));
-      },check('verified',t('Estoy en el negocio, verifiqué la identidad de la persona responsable y me pidió recuperar su cuenta.',
+      form(async data=>{
+        main.querySelector('[name=current]').value='';
+        handoff(await api('assist',{id:b.id,version:b.version,current:data.get('current'),...consent}));
+      },field('current',t('Tu contraseña de organizador','Your organizer password'),{type:'password',autocomplete:'current-password'}),
+      check('verified',actor.practice?t('Estoy recuperando una cuenta de prueba que yo creé.','I’m recovering a practice account that I created.'):t('Estoy en el negocio, verifiqué la identidad de la persona responsable y me pidió recuperar su cuenta.',
         'I’m at the business, verified the person responsible and they asked me to restore access.')),
       submit('assist',t('Crear QR de recuperación','Create recovery QR'))),
       btn('back',t('Volver','Back'),()=>businessActions(b),'line'))));
@@ -746,9 +764,11 @@ function businessActions(b){
       link(t('Ver ficha','View listing'),publicLink(b.id),'soft',{target:'_blank',rel:'noopener'})):null,
       p(t('La persona dueña administra precios, horarios y su ficha. Puedes ayudarla a recuperar el acceso en persona.',
         'The owner manages prices, hours and the listing. You can help them restore access in person.')),
-      btn('recover-owner',t('Ayudar a recuperar acceso','Help restore access'),assist,'soft'),
-      b.state!=='withdrawn'?btn('hide',t('Ocultar a petición del negocio','Hide at owner’s request'),async()=>{
-        if(!confirm(t('¿El negocio pidió retirar su ficha? Se ocultará hasta que la persona dueña vuelva a publicarla.',
+      b.allowAssist?btn('recover-owner',t('Ayudar a recuperar acceso','Help restore access'),assist,'soft'):
+        hint(t('La recuperación presencial está desactivada. Solo la persona dueña puede habilitarla en Cuenta.',
+          'In-person recovery is off. Only the owner can enable it in Account.')),
+      b.state!=='withdrawn'?btn('hide',actor.practice?t('Ocultar la prueba','Hide test listing'):t('Ocultar a petición del negocio','Hide at owner’s request'),async()=>{
+        if(!confirm(actor.practice?t('¿Ocultar la prueba? La puedes reactivar desde la cuenta del negocio.','Hide the test listing? Restore it from the owner account.'):t('¿El negocio pidió retirar su ficha? Se ocultará hasta que la persona dueña vuelva a publicarla.',
           'Did the business ask to hide its listing? Only the owner can restore it.')))return;
         await api('hide',{id:b.id,version:b.version,confirm:true});notify(b.id);await refresh();
       },'text-danger'):null),
@@ -801,13 +821,35 @@ function saveFile(data,name,type){
   document.body.append(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),15000);
 }
+function assistWarning(){
+  return t('Solo si confías en quien te registró. Podrá restablecer tu cuenta y acceder a tu ficha y a tus registros privados de ventas y gastos. Si prefieres hacerlo tú, guarda tu código de recuperación.',
+    'Only enable this if you trust your original organizer. They could reset your account and access your listing and private sales and expense records. You can always use your own recovery code instead.');
+}
+function assistance(){
+  const allow=!actor.allowAssist;
+  const name=allow?t('Activar recuperación presencial','Enable in-person recovery'):
+    t('Desactivar recuperación presencial','Disable in-person recovery');
+  page(assistance,narrow(tag(t('Seguridad','Security')),title(name),
+    panel(p(allow?assistWarning():t('Los QR de recuperación pendientes dejarán de funcionar. Tu código personal seguirá vigente.',
+      'Any outstanding recovery QR will stop working. Your personal recovery code will still work.')),
+    allow?hint(t('El permiso se desactiva tras un uso. Puedes quitarlo antes desde Cuenta.',
+      'Permission ends after one use. You can turn it off earlier in Account.')):null,
+    form(async data=>{
+      main.querySelector('[name=current]').value='';
+      actor=await api('assistance',{allowAssist:allow,current:data.get('current')});
+      account();announce(allow?t('Recuperación presencial activada.','In-person recovery enabled.'):
+        t('Recuperación presencial desactivada.','In-person recovery disabled.'));
+    },currentPassword(),allow?check('trust',t('Entiendo y autorizo este acceso.','I understand and authorize this access.')):null,
+      submit('confirm-assistance',name)),btn('back',t('Cancelar','Cancel'),account,'line'))),{lock:true});
+}
 function security(mode){
   const removing=mode==='delete',change=mode==='change';
   const name=change?t('Cambiar contraseña','Change password'):removing?t('Eliminar mi cuenta','Delete my account'):t('Nuevo código de recuperación','New recovery code');
   const explanation=change?t('También se cerrarán las demás sesiones y se reemplazará tu código de recuperación.',
     'This signs out other devices and replaces your recovery code.'):removing?
-    (actor.role==='owner'?t('Se perderán de forma permanente tu cuenta, tu ficha y todos tus registros de ventas y gastos. Exporta tus datos primero. Queda un registro de autorización sin el contenido de tu ficha.',
-      'Your account, listing, sales and expenses will be permanently removed. Export your data first. A record of authorization remains without your listing content.'):
+    (actor.role==='owner'?(actor.practice?t('Se borrarán la cuenta de prueba, la ficha, las ventas y los gastos de forma permanente. Descarga una copia primero si la necesitas.',
+      'This permanently deletes the practice owner account, listing, sales and expenses. Download a copy first if you need it.'):t('Se perderán de forma permanente tu cuenta, tu ficha y todos tus registros de ventas y gastos. Exporta tus datos primero. Queda un registro de autorización sin el contenido de tu ficha.',
+      'Your account, listing, sales and expenses will be permanently removed. Export your data first. A record of authorization remains without your listing content.')):
       t('Perderás el acceso de organizador, tu borrador y los QR privados pendientes. Las cuentas de negocios seguirán activas. Necesitarás otro código de activación.',
         'Organizer access, your draft and pending handoffs will be deleted. Businesses keep their own accounts. You’ll need a new activation code.')):
     t('El código anterior dejará de funcionar. Guarda el nuevo código en un lugar privado.',
@@ -834,6 +876,9 @@ function account(){
     split(panel(sub(t('Seguridad','Security')),
       btn('change',t('Cambiar contraseña','Change password'),()=>security('change'),'soft'),
       btn('backup',t('Reemplazar código de recuperación','Replace recovery code'),()=>security('backup'),'soft'),
+      owner&&(actor.hasSponsor||actor.allowAssist)?btn('assistance',actor.allowAssist?
+        t('Recuperación presencial · Activada','In-person recovery · On'):
+        t('Recuperación presencial · Desactivada','In-person recovery · Off'),assistance,'soft'):null,
       btn('signout-others',t('Cerrar las demás sesiones','Sign out other devices'),async()=>{
         await api('signoutOthers');announce(t('Se cerraron las demás sesiones.','Other devices signed out.'));
       },'soft'),

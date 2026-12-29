@@ -41,6 +41,7 @@ struct OrganizerDesk: View {
     @State private var consent = false
     @State private var verified = false
     @State private var recoveryRevision = ""
+    @State private var organizerPassword = ""
     @State private var pass: OrganizerPass?
     @State private var pendingVersion = ""
     @State private var businessID = ""
@@ -65,6 +66,7 @@ struct OrganizerDesk: View {
         case .handoff: return "pass-" + (pass?.version ?? "")
         case .pending: return "ticket-" + pendingVersion
         case .business: return "business-" + businessID
+        case .recovery: return "recovery-" + businessID
         default: return ""
         }
     }
@@ -124,13 +126,16 @@ struct OrganizerDesk: View {
         .onChange(of: snapshot.practice) { _, _ in resetSession() }
         .onChange(of: phase) { _, value in
             if value != .active { publicCheck = nil }
+            if value == .background { organizerPassword = "" }
         }
+        .onChange(of: place) { _, next in if next != .recovery { organizerPassword = "" } }
         .onDisappear {
             sequence += 1
             operation?.cancel()
             operation = nil
             busy = false
             publicCheck = nil
+            organizerPassword = ""
         }
     }
 
@@ -140,13 +145,20 @@ struct OrganizerDesk: View {
         case .edit: EmptyView()
         case .review: reviewPage
         case .handoff:
-            if let pass { handoff(pass) } else { unavailable }
+            if let pass {
+                if pass.purpose == "recover" && !mayAssist(pass.id) {
+                    assistanceOff
+                    refreshButton
+                } else { handoff(pass) }
+            } else { unavailable }
         case .pending:
             if let ticket { pendingPage(ticket) } else { unavailable }
         case .business:
             if let business { businessPage(business) } else { unavailable }
         case .recovery:
-            if let business { recoveryPage(business) } else { unavailable }
+            if let business, business.allowAssist == true { recoveryPage(business) }
+            else if business != nil { assistanceOff }
+            else { unavailable }
         }
     }
 
@@ -399,9 +411,11 @@ struct OrganizerDesk: View {
             OrganizerCountdown(ends: ticket.ends, english: english)
             Text(ticket.purpose == "recover" ? t("Recuperación de acceso", "Account recovery") :
                     t("Activación pendiente", "Activation pending")).font(.headline)
-            Text(t("El QR y el PIN originales no se guardan. Para continuar aquí, verifica en persona quién administra el negocio y genera otro código.",
-                   "The original QR and PIN are not saved. To continue here, verify the owner in person and issue a new code."))
-                .font(.subheadline).foregroundStyle(Color.slate)
+            if ticket.purpose != "recover" || mayAssist(ticket.id) {
+                Text(t("El QR y el PIN originales no se guardan. Para continuar aquí, verifica en persona quién administra el negocio y genera otro código.",
+                       "The original QR and PIN are not saved. To continue here, verify the owner in person and issue a new code."))
+                    .font(.subheadline).foregroundStyle(Color.slate)
+            }
             Text(t("Usuario", "Username") + " · " + ticket.login).font(.callout.bold())
             ticketOptions(id: ticket.id, version: ticket.version, purpose: ticket.purpose, copy: ticket.profile)
             refreshButton
@@ -410,25 +424,27 @@ struct OrganizerDesk: View {
 
     private func ticketOptions(id: String, version: String, purpose: String, copy: SetupProfile) -> some View {
         VStack(spacing: 6) {
-            Button {
-                if purpose == "recover" {
-                    startRecovery(id)
-                } else {
-                    replaceWork {
-                        profile = copy
-                        replacement = version
-                        draftVersion = nil
-                        composing = true
-                        pass = nil
-                        review()
+            if purpose != "recover" || mayAssist(id) {
+                Button {
+                    if purpose == "recover" {
+                        startRecovery(id)
+                    } else {
+                        replaceWork {
+                            profile = copy
+                            replacement = version
+                            draftVersion = nil
+                            composing = true
+                            pass = nil
+                            review()
+                        }
                     }
-                }
-            } label: {
-                Label(t("Generar otro código", "Issue another code"), systemImage: "arrow.triangle.2.circlepath")
-                    .font(.headline).foregroundStyle(Color.lagoon)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(Color.leaf, in: RoundedRectangle(cornerRadius: 16))
-            }.accessibilityIdentifier("organizer-reissue")
+                } label: {
+                    Label(t("Generar otro código", "Issue another code"), systemImage: "arrow.triangle.2.circlepath")
+                        .font(.headline).foregroundStyle(Color.lagoon)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(Color.leaf, in: RoundedRectangle(cornerRadius: 16))
+                }.accessibilityIdentifier("organizer-reissue")
+            } else { assistanceOff }
             Button { askToCancel(version) } label: {
                 Label(t("Cancelar acceso pendiente", "Cancel pending access"), systemImage: "xmark.circle")
                     .font(.subheadline.bold()).foregroundStyle(Color.orangeInk)
@@ -441,6 +457,18 @@ struct OrganizerDesk: View {
         if entry.state == "withdrawn" { return t("Oculto", "Hidden") }
         if entry.state != "active" || entry.expiresAt <= Date() { return t("Revisión pendiente", "Review due") }
         return practice ? t("Solo práctica", "Practice only") : t("Publicado", "Published")
+    }
+
+    private func mayAssist(_ id: String) -> Bool {
+        businesses.contains { $0.id == id && $0.allowAssist == true }
+    }
+
+    private var assistanceOff: some View {
+        Label(t("El negocio no activó la recuperación en persona.",
+                "The owner has not enabled in-person recovery."), systemImage: "lock.fill")
+            .font(.subheadline).foregroundStyle(Color.slate)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("organizer-assist-off")
     }
 
     private func businessPage(_ entry: DeskBusiness) -> some View {
@@ -473,13 +501,15 @@ struct OrganizerDesk: View {
             refreshButton
             Divider()
             Text(t("Ayuda en persona", "In-person help")).font(.display(23))
-            Button { startRecovery(entry.id) } label: {
-                Label(t("Recuperar acceso del negocio", "Help the owner regain access"), systemImage: "key")
-                    .font(.headline).foregroundStyle(Color.lagoon)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(Color.leaf, in: RoundedRectangle(cornerRadius: 16))
-            }
-            .buttonStyle(.plain).accessibilityIdentifier("organizer-assist")
+            if entry.allowAssist == true {
+                Button { startRecovery(entry.id) } label: {
+                    Label(t("Recuperar acceso del negocio", "Help the owner regain access"), systemImage: "key")
+                        .font(.headline).foregroundStyle(Color.lagoon)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Color.leaf, in: RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("organizer-assist")
+            } else { assistanceOff }
             if active {
                 Button { askToHide(entry) } label: {
                     Label(t("Ocultar a petición del negocio", "Hide at the owner’s request"), systemImage: "eye.slash")
@@ -491,15 +521,17 @@ struct OrganizerDesk: View {
     }
 
     private func recoveryPage(_ entry: DeskBusiness) -> some View {
-        VStack(alignment: .leading, spacing: 15) {
+        let ready = verified && !organizerPassword.isEmpty && entry.allowAssist == true &&
+            entry.version == recoveryRevision
+        return VStack(alignment: .leading, spacing: 15) {
             Text(t("Recuperar acceso", "Recover access")).font(.display(29)).accessibilityAddTraits(.isHeader)
             row(name: entry.name, art: entry.art, subtitle: entry.id, actionable: false)
                 .accessibilityIdentifier("organizer-recovery-business")
             Text(t("Confirma que es el negocio correcto y que la persona está autorizada para administrarlo. Si hay dudas, detente.",
                    "Check that this is the right business and this person can manage it. Stop if you are unsure."))
                 .font(.headline)
-            Text(t("El nuevo QR anula cualquier código de recuperación anterior. Cuando la persona cambie su contraseña, se cerrarán las demás sesiones. El menú conserva su visibilidad.",
-                   "A new QR replaces any previous recovery code. Choosing a new password ends the other sessions. Menu visibility stays the same."))
+            Text(t("El nuevo QR reemplaza el QR de recuperación anterior. Al recuperar la cuenta se cierran las demás sesiones y se desactiva esta ayuda. El menú conserva su visibilidad.",
+                   "A new QR replaces the previous recovery QR. Completing recovery signs out other sessions and turns off this option. Menu visibility stays the same."))
                 .font(.subheadline).foregroundStyle(Color.slate)
             Toggle(isOn: $verified) {
                 Text(practice ? t("He revisado el negocio de prueba.", "I checked the practice business.") :
@@ -508,10 +540,21 @@ struct OrganizerDesk: View {
                     .font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
             }
             .padding(15).borderPaper(16).accessibilityIdentifier("organizer-verified")
+            VStack(alignment: .leading, spacing: 8) {
+                Text(t("Tu contraseña actual de organizador", "Your current organizer password"))
+                    .font(.subheadline.bold())
+                SecureField(t("Contraseña de organizador", "Organizer password"), text: $organizerPassword)
+                    .textContentType(.password).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading).borderPaper(14)
+                    .privacySensitive().accessibilityIdentifier("organizer-assist-current")
+                Text(t("Nunca pidas la contraseña del negocio.", "Never ask for the owner’s password."))
+                    .font(.footnote).foregroundStyle(Color.slate)
+            }
             Button { assist(entry) } label: {
                 LargeAction(label: t("Generar QR de recuperación", "Create recovery QR"), symbol: "key")
             }
-            .buttonStyle(.plain).disabled(!verified).opacity(verified ? 1 : 0.55)
+            .buttonStyle(.plain).disabled(!ready).opacity(ready ? 1 : 0.55)
             .accessibilityIdentifier("organizer-recover")
         }
     }
@@ -524,6 +567,7 @@ struct OrganizerDesk: View {
         busy = false
         latest = nil
         prompt = nil
+        organizerPassword = ""
         query = ""
         clearWork()
         goHome()
@@ -618,7 +662,7 @@ struct OrganizerDesk: View {
     }
 
     private func startRecovery(_ id: String) {
-        guard let record = businesses.first(where: { $0.id == id }) else {
+        guard let record = businesses.first(where: { $0.id == id }), record.allowAssist == true else {
             warning = t("Actualiza los negocios antes de continuar.", "Refresh the business list to continue.")
             return
         }
@@ -627,6 +671,7 @@ struct OrganizerDesk: View {
         businessID = id
         pass = nil
         verified = false
+        organizerPassword = ""
         recoveryRevision = record.version
         place = .recovery
     }
@@ -698,13 +743,18 @@ struct OrganizerDesk: View {
     }
 
     private func assist(_ entry: DeskBusiness) {
-        guard verified, entry.id == businessID, entry.version == recoveryRevision else {
+        guard !busy, place == .recovery, verified, !organizerPassword.isEmpty, entry.id == businessID,
+              entry.allowAssist == true, business?.allowAssist == true,
+              entry.version == recoveryRevision, business?.version == recoveryRevision else {
             verified = false
+            organizerPassword = ""
             return
         }
+        let credential = organizerPassword
+        organizerPassword = ""
         run {
             let body: [String: Any] = ["action": "assist", "id": entry.id, "version": entry.version,
-                                        "approve": true, "terms": "in-person-v1"]
+                                        "approve": true, "terms": "in-person-v1", "current": credential]
             try await generate(body, id: entry.id, purpose: "recover")
         }
     }
@@ -801,7 +851,7 @@ struct OrganizerDesk: View {
         while !Task.isCancelled && current == watch {
             await refresh()
             if Task.isCancelled || watch != current { return }
-            do { try await Task.sleep(for: .seconds(place == .business ? 20 : 6)) }
+            do { try await Task.sleep(for: .seconds(place == .business || place == .recovery ? 20 : 6)) }
             catch { return }
         }
     }
@@ -823,11 +873,20 @@ struct OrganizerDesk: View {
         warning = ""
         if place == .business {
             confirmPublic(next, id: businessID)
-        } else if place == .recovery, let changed = next.businesses?.first(where: { $0.id == businessID }),
-                  changed.version != recoveryRevision {
-            verified = false
-            recoveryRevision = changed.version
-            notice = t("La ficha cambió. Vuelve a verificar al negocio.", "The listing changed. Verify the owner again.")
+        } else if place == .recovery {
+            guard let record = next.businesses?.first(where: { $0.id == businessID }),
+                  record.allowAssist == true else {
+                verified = false
+                organizerPassword = ""
+                openBusiness(businessID)
+                return
+            }
+            if record.version != recoveryRevision {
+                verified = false
+                organizerPassword = ""
+                recoveryRevision = record.version
+                notice = t("La ficha cambió. Vuelve a verificar al negocio.", "The listing changed. Verify the owner again.")
+            }
         } else if place == .handoff, let pass {
             checkTicket(next, id: pass.id, version: pass.version, purpose: pass.purpose, copy: pass.profile)
         } else if place == .pending, let previous {

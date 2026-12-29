@@ -5,6 +5,7 @@ import Security
 struct DeskBusiness: Codable, Identifiable {
     let id, name, art, state, version: String
     let expiresAt: Date
+    let allowAssist: Bool?
 }
 struct DeskTicket: Codable, Identifiable {
     let id, login, purpose, version: String
@@ -24,6 +25,8 @@ struct DeskDraft: Codable {
 struct DeskSnapshot: Decodable {
     let login, role: String
     let practice: Bool
+    let hasSponsor: Bool?
+    let allowAssist: Bool?
     let pending: [DeskTicket]?
     let businesses: [DeskBusiness]?
     let draft: DeskDraft?
@@ -61,6 +64,7 @@ struct DeskFailure: LocalizedError {
     var errorDescription: String? {
         switch code {
         case "credentials": return en ? "Check your username, password or recovery code." : "Revisa tu usuario, contraseña o código de recuperación."
+        case "current_password": return en ? "Check your own current password." : "Revisa tu propia contraseña actual."
         case "session": return en ? "Sign in again to continue." : "Vuelve a entrar para continuar."
         case "expired": return en ? "This code was used or expired. If you already activated, sign in." : "Este código venció o ya se utilizó. Si ya lo activaste, inicia sesión."
         case "changed": return en ? "This changed on another device. Refresh and review the latest version." : "Hubo un cambio en otro dispositivo. Actualiza y revisa la última versión."
@@ -176,6 +180,9 @@ final class DeskService: ObservableObject {
                   let json = try JSONSerialization.jsonObject(with:data) as? [String:Any] else { throw failed("unavailable") }
             guard http.statusCode == 200 else {
                 let code = json["error"] as? String ?? "unavailable"
+                if code == "credentials" && (action == "assist" || action == "assistance") {
+                    throw failed("current_password")
+                }
                 if code == "session" && session == (memory ?? DeskKey.get()) {
                     forget()
                     needsLogin = true

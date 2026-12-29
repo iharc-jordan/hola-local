@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum DeskPlace { case start, login, activate, reset, account, security, backup, remove, recovery, board, practice }
+private enum DeskPlace { case start, login, activate, reset, account, security, backup, remove, recovery, board, practice, assistance }
 
 struct BusinessPortal: View {
     @EnvironmentObject private var market: MarketStore
@@ -32,13 +32,19 @@ struct BusinessPortal: View {
         case .account: return t("Mi cuenta","My account")
         case .activate: return t("Organizador","Organizer")
         case .reset: return t("Recuperar acceso","Recover access")
+        case .assistance: return t("Recuperación en persona","In-person recovery")
         case .backup,.recovery: return t("Recuperación","Recovery")
         case .remove: return t("Eliminar cuenta","Delete account")
         case .security: return t("Contraseña","Password")
         }
     }
     private var canReturn: Bool { ![.board,.login,.start,.recovery].contains(place) }
-    private var cancelTarget: DeskPlace { [.security,.backup,.remove].contains(place) ? .account : mainPlace }
+    private var cancelTarget: DeskPlace { [.security,.backup,.remove,.assistance].contains(place) ? .account : mainPlace }
+    private var assistanceOwner: DeskSnapshot? {
+        guard let owner = service.account, owner.role == "owner",
+              owner.hasSponsor == true || owner.allowAssist == true else { return nil }
+        return owner
+    }
 
     var body: some View {
         NavigationStack {
@@ -123,6 +129,13 @@ struct BusinessPortal: View {
                 service.needsLogin=false
             }
         }
+        .onChange(of: phase) { _, next in
+            if next == .background, place == .assistance {
+                focused = nil
+                current = ""
+            }
+        }
+        .onDisappear { if place == .assistance { current = "" } }
     }
 
     @ViewBuilder private var portalContent: some View {
@@ -130,6 +143,8 @@ struct BusinessPortal: View {
         case .start: Text(t("Cargando tu panel…","Opening your dashboard…"))
         case .login: signIn
         case .account: management
+        case .assistance:
+            if let owner = assistanceOwner { assistance(owner) }
         case .activate,.security,.reset,.backup,.remove: credentials
         case .recovery: backupScreen
         default: EmptyView()
@@ -189,12 +204,13 @@ struct BusinessPortal: View {
         }
     }
     private var currentField: some View {
-        VStack(alignment:.leading,spacing:6) {
-            Text(place == .login ? t("Contraseña","Password") : t("Contraseña actual","Current password"))
-                .font(.subheadline.bold())
+        let label = place == .login ? t("Contraseña","Password") : t("Contraseña actual","Current password")
+        return VStack(alignment:.leading,spacing:6) {
+            Text(label).font(.subheadline.bold())
             SecureField(t("Contraseña","Password"),text:$current)
                 .textContentType(.password).deskField().focused($focused,equals:.current)
-                .accessibilityIdentifier("desk-password")
+                .privacySensitive().accessibilityLabel(Text(label))
+                .accessibilityIdentifier(place == .assistance ? "desk-assistance-current" : "desk-password")
         }
     }
     private var rememberToggle: some View {
@@ -216,8 +232,8 @@ struct BusinessPortal: View {
     @ViewBuilder private var credentials: some View {
         Text(title).font(.display(28)).accessibilityAddTraits(.isHeader)
         if place == .activate {
-            Text(t("Tu usuario será organizer. Si ya activaste el panel en la web, entra con esa contraseña.",
-                   "Your username will be organizer. Already activated online? Sign in with that password."))
+            Text(t("Para el ensayo personal, tu usuario será organizer. Si ya activaste el panel en la web, entra con el mismo usuario y contraseña.",
+                   "For your personal rehearsal, your username is organizer. Already activated online? Sign in with the same username and password."))
         }
         if place == .reset { usernameField }
         if place == .activate || place == .reset {
@@ -227,8 +243,9 @@ struct BusinessPortal: View {
                 .font(.body.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .deskField().focused($focused,equals:.code).accessibilityIdentifier("desk-code")
             if place == .reset {
-                Text(t("Si no tienes el código, pide ayuda en persona a quien registró tu negocio.",
-                       "If you lost the code, meet the organizer who enrolled your business.")).font(.callout)
+                Text(t("Si aún tienes acceso, genera un código nuevo en Mi cuenta. Solo si activaste antes la recuperación en persona, puedes pedir ayuda a quien registró tu negocio.",
+                       "If you still have access, get a new code in My account. The organizer who enrolled your business can help in person only if you enabled this option beforehand."))
+                    .font(.callout)
             }
         } else { currentField }
         if place == .remove {
@@ -286,6 +303,21 @@ struct BusinessPortal: View {
             Label(t("Nuevo código de recuperación","New recovery code"),systemImage:"rectangle.and.pencil.and.ellipsis")
                 .frame(minHeight:44)
         }.accessibilityIdentifier("desk-backup")
+        if let owner = assistanceOwner {
+            Button { move(.assistance) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "person.badge.key")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(t("Recuperación en persona", "In-person recovery")).font(.headline)
+                        Text(assistanceStatus(owner.allowAssist == true))
+                            .font(.subheadline).foregroundStyle(Color.slate)
+                    }.multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.subheadline.bold())
+                }
+                .padding(14).frame(minHeight: 48).borderPaper(16).contentShape(Rectangle())
+            }.accessibilityIdentifier("desk-assistance")
+        }
         Button {
             perform {
                 _ = try await request(["action":"signoutOthers"])
@@ -320,6 +352,55 @@ struct BusinessPortal: View {
             Label(t("Eliminar mi cuenta","Delete my account"),systemImage:"trash")
                 .frame(minHeight:48).foregroundStyle(Color.red)
         }.accessibilityIdentifier("desk-remove")
+    }
+
+    private func assistanceStatus(_ allowed: Bool) -> String {
+        allowed ? t("Activada", "Enabled") : t("Desactivada", "Off")
+    }
+
+    private func assistance(_ owner: DeskSnapshot) -> some View {
+        let enabled = owner.allowAssist == true
+        return VStack(alignment: .leading, spacing: 16) {
+            Text(title).font(.display(28)).accessibilityAddTraits(.isHeader)
+            Label(assistanceStatus(enabled), systemImage: enabled ? "checkmark.circle.fill" : "lock.fill")
+                .font(.headline).foregroundStyle(Color.lagoon)
+                .accessibilityIdentifier("desk-assistance-status")
+            Text(t("Activa esta opción solo si confías en quien registró tu negocio. Esa persona podría restablecer el acceso a tu cuenta y ver tus ventas y gastos privados.",
+                   "Only enable this if you trust the organizer who enrolled your business. They could reset access to your account and see your private sales and expenses."))
+                .font(.callout.bold()).fixedSize(horizontal: false, vertical: true)
+                .padding(15).background(Color.sand, in: RoundedRectangle(cornerRadius: 16))
+            Text(t("Desactivarla cancela de inmediato los QR de recuperación pendientes. También se desactiva automáticamente al completar una recuperación en persona.",
+                   "Turning this off immediately cancels pending recovery QRs. It also turns off automatically after a completed in-person recovery."))
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            currentField
+            Button { setAssistance(to: !enabled) } label: {
+                LargeAction(label: enabled ? t("Desactivar recuperación en persona", "Turn off in-person recovery") :
+                                t("Activar recuperación en persona", "Enable in-person recovery"),
+                            symbol: enabled ? "lock.fill" : "person.badge.key")
+            }
+            .buttonStyle(.plain).disabled(current.isEmpty).opacity(current.isEmpty ? 0.5 : 1)
+            .accessibilityIdentifier("desk-assistance-confirm")
+            Text(t("Tu contraseña es solo para ti. No la compartas con el organizador.",
+                   "Keep your own password private. Never share it with the organizer."))
+                .font(.footnote).foregroundStyle(Color.slate)
+        }
+    }
+
+    private func setAssistance(to desired: Bool) {
+        guard place == .assistance, !working, let owner = assistanceOwner, !current.isEmpty,
+              (owner.allowAssist == true) != desired, !desired || owner.hasSponsor == true else { return }
+        let credential = current
+        current = ""
+        perform {
+            let result = try await request(["action": "assistance", "allowAssist": desired, "current": credential])
+            guard result.login == owner.login, result.role == "owner", result.practice == owner.practice,
+                  result.allowAssist == desired else { throw DeskFailure(code: "unavailable", en: market.en) }
+            apply(result)
+            move(.account)
+            message = desired ? t("Recuperación en persona activada.", "In-person recovery enabled.") :
+                t("Recuperación en persona desactivada. Se cancelaron los QR pendientes.",
+                  "In-person recovery turned off. Pending recovery QRs were canceled.")
+        }
     }
 
     private func move(_ next: DeskPlace) {

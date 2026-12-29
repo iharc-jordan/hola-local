@@ -17,11 +17,11 @@ function menu() {
 const issue = profile => ({ action: 'issue', profile, ...consent });
 const preview = ({ token, pin }) => ({ action: 'preview', token, pin });
 const command = (op, values) => ({ action: 'book', op, requestId: randomUUID(), ...values });
-async function claim(call, ticket) {
+async function claim(call, ticket, allowAssist) {
   const { profile, version } = await call(preview(ticket));
   assert.deepEqual(profile, ticket.profile);
   const password = randomUUID();
-  const accept = { ...preview(ticket), action: 'accept', version, password, ...consent };
+  const accept = { ...preview(ticket), action: 'accept', version, password, allowAssist, ...consent };
   await call({ ...accept, approve: false }, null, 400);
   const owner = await call(accept);
   assert.equal(owner.role, 'owner');
@@ -49,7 +49,8 @@ test('handoff survives expiry, gates publication and preserves owner changes acr
   assert.deepEqual(pending.profile, profile);
   const ticket = await call({ ...issue(pending.profile), replace: pending.version }, op);
   assert.deepEqual(await feed(), []);
-  const owner = await claim(call, ticket);
+  const owner = await claim(call, ticket, 'true');
+  assert.equal((await me(owner)).allowAssist, false, 'A string is not explicit permission');
   assert.deepEqual((await me(op)).pending, []);
   await call(issue(menu()), owner, 403);
   const phone = await call({ action: 'login', login: owner.login, password: owner.password });
@@ -69,24 +70,90 @@ test('handoff survives expiry, gates publication and preserves owner changes acr
   assert.equal(stand.specialHours[0].closes, '01:00');
   const target = { id: profile.id, version: saved.version };
   await call({ action: 'trial', ...target }, owner, 403);
-  const restored = await claim(call, await call({ action: 'assist', ...target, ...consent }, op));
-  await call({ action: 'me' }, phone, 401);
   await call({ action: 'hide', ...target, confirm: true }, op);
-  assert.equal((await me(restored)).state, 'withdrawn');
+  assert.equal((await me(owner)).state, 'withdrawn');
   assert.deepEqual(await feed(), []);
-  for (const actor of [restored, op]) await call({ action: 'delete', current: actor.password, confirm: true }, actor);
+  for (const actor of [owner, op]) await call({ action: 'delete', current: actor.password, confirm: true }, actor);
   assert.deepEqual(await sql`select 1 from auth.users union all select 1 from hola.desk_accounts`, []);
+});
+
+test('assisted recovery requires permission and two password checks, and never outlives revocation', async t => {
+  const { call, organizer, feed } = await memoryDesk(t);
+  const op = await organizer(false), profile = menu();
+  const owner = await claim(call, await call(issue(profile), op));
+  const me = actor => call({ action: 'me' }, actor);
+  const access = async (actor, allowed) => {
+    const snapshot = await me(actor);
+    assert.equal(snapshot.hasSponsor, true);
+    assert.equal(snapshot.allowAssist, allowed);
+    assert.equal((await me(op)).businesses[0].allowAssist, allowed);
+    return snapshot;
+  };
+  const [stand] = await feed();
+  assert.ok(!('allowAssist' in stand || 'hasSponsor' in stand));
+  const { version } = await access(owner, false);
+  const assist = { action: 'assist', id: profile.id, version, current: op.password, ...consent };
+  const enable = { action: 'assistance', allowAssist: true, current: owner.password };
+  const expired = async ticket => {
+    assert.equal((await call(preview(ticket), null, 410)).error, 'expired');
+    await call({ ...preview(ticket), action: 'accept', version: ticket.version,
+      password: randomUUID(), ...consent }, null, 410);
+  };
+  assert.equal((await call(assist, op, 403)).error, 'forbidden');
+  await call({ ...assist, current: owner.password }, owner, 403);
+  await call({ ...enable, current: op.password }, op, 403);
+  await call({ ...enable, allowAssist: 'true' }, owner, 400);
+  for (const current of [undefined, randomUUID()]) {
+    assert.equal((await call({ ...enable, current }, owner, 401)).error, 'credentials');
+  }
+  await access(owner, false);
+  assert.deepEqual(await call(enable, owner), await access(owner, true));
+  for (const current of [undefined, randomUUID()]) {
+    assert.equal((await call({ ...assist, current }, op, 401)).error, 'credentials');
+  }
+  const revoked = await call(assist, op);
+  assert.equal((await call(preview(revoked))).purpose, 'recover');
+  const disable = { ...enable, allowAssist: false };
+  await call({ ...disable, current: randomUUID() }, owner, 401);
+  assert.deepEqual(await call(disable, owner), await access(owner, false));
+  assert.deepEqual((await me(op)).pending, []);
+  await expired(revoked);
+  await call(enable, owner);
+  await expired(revoked);
+
+  const stale = await call(assist, op);
+  const reset = await call({ action: 'reset', login: owner.login, recovery: owner.recovery, password: randomUUID() });
+  await call({ action: 'me' }, owner, 401);
+  await access(reset, true);
+  await expired(stale);
+  const restored = await claim(call, await call(assist, op), true);
+  await call({ action: 'me' }, reset, 401);
+  await access(restored, false);
+  await call(assist, op, 403);
+  const optIn = { ...enable, current: restored.password };
+  await call(optIn, restored);
+  const orphaned = await call(assist, op);
+  await call({ action: 'delete', current: op.password, confirm: true }, op);
+  await expired(orphaned);
+  const remaining = await me(restored);
+  assert.equal(remaining.hasSponsor, false);
+  assert.equal(remaining.allowAssist, false);
+  await call(optIn, restored, 403);
+  assert.deepEqual(await feed(), [stand]);
 });
 
 test('practice is isolated by organizer and customer previews expire, rotate and revoke', async t => {
   const { call, organizer, feed, sql } = await memoryDesk(t);
   const op = await organizer(true), other = await organizer(true);
-  const owner = await claim(call, await call(issue(menu()), op));
-  const { profile, version } = await call({ action: 'me' }, owner);
+  const owner = await claim(call, await call(issue(menu()), op), true);
+  const { profile, version, allowAssist, hasSponsor } = await call({ action: 'me' }, owner);
   const target = { id: profile.id, version };
   assert.equal(owner.practice, true);
+  assert.equal(allowAssist, true);
+  assert.equal(hasSponsor, true);
+  assert.equal((await call({ action: 'me' }, op)).businesses[0].allowAssist, true);
   assert.deepEqual((await call({ action: 'me' }, other)).businesses, []);
-  await call({ action: 'assist', ...target, ...consent }, other, 409);
+  await call({ action: 'assist', current: other.password, ...target, ...consent }, other, 403);
   await call({ action: 'hide', ...target, confirm: true }, other, 409);
   await call({ action: 'trial', ...target }, op, 403);
   const trial = () => call({ action: 'trial', ...target }, owner);
