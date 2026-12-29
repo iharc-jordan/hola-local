@@ -18,14 +18,14 @@
       productRefGroup = B10000000000000000000003;
       projectDirPath = "";
       projectRoot = "";
-      targets = (B10000000000000000000005,);
+      targets = (B10000000000000000000005, C10000000000000000000001,);
     };
     B10000000000000000000002 = {isa = PBXGroup; children = (
-        B10000000000000000000004, B10000000000000000000010, B10000000000000000000011,
+        B10000000000000000000004, C10000000000000000000002, B10000000000000000000010, B10000000000000000000011,
         B10000000000000000000012, B10000000000000000000013, B10000000000000000000014,
         B10000000000000000000003,
     ); sourceTree = "<group>"; };
-    B10000000000000000000003 = {isa = PBXGroup; children = (B10000000000000000000008,); name = Products; sourceTree = "<group>"; };
+    B10000000000000000000003 = {isa = PBXGroup; children = (B10000000000000000000008, C10000000000000000000003,); name = Products; sourceTree = "<group>"; };
     B10000000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = HolaLocal; sourceTree = "<group>"; };
     B10000000000000000000005 = {
       isa = PBXNativeTarget;
@@ -57,6 +57,28 @@
     B10000000000000000000015 = {isa = PBXBuildFile; fileRef = B10000000000000000000012; };
     B10000000000000000000016 = {isa = PBXBuildFile; fileRef = B10000000000000000000013; };
     B10000000000000000000017 = {isa = PBXBuildFile; fileRef = B10000000000000000000014; };
+    C10000000000000000000001 = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = C10000000000000000000007;
+      buildPhases = (C10000000000000000000004,C10000000000000000000005,C10000000000000000000006,);
+      buildRules = (); dependencies = (C1000000000000000000000B,);
+      fileSystemSynchronizedGroups = (C10000000000000000000002,);
+      name = HolaLocalUITests;
+      packageProductDependencies = ();
+      productName = HolaLocalUITests;
+      productReference = C10000000000000000000003;
+      productType = "com.apple.product-type.bundle.ui-testing";
+    };
+    C10000000000000000000002 = {isa = PBXFileSystemSynchronizedRootGroup; path = HolaLocalUITests; sourceTree = "<group>"; };
+    C10000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HolaLocalUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+    C10000000000000000000004 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    C10000000000000000000005 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    C10000000000000000000006 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    C10000000000000000000007 = {isa = XCConfigurationList; buildConfigurations = (C10000000000000000000008,C10000000000000000000009,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    C10000000000000000000008 = {isa = XCBuildConfiguration; buildSettings = { CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = "io.github.iharc-jordan.holalocal.tests"; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = HolaLocal; TARGETED_DEVICE_FAMILY = 1; }; name = Debug; };
+    C10000000000000000000009 = {isa = XCBuildConfiguration; buildSettings = { CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = "io.github.iharc-jordan.holalocal.tests"; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = HolaLocal; TARGETED_DEVICE_FAMILY = 1; }; name = Release; };
+    C1000000000000000000000A = {isa = PBXContainerItemProxy; containerPortal = B10000000000000000000001; proxyType = 1; remoteGlobalIDString = B10000000000000000000005; remoteInfo = HolaLocal; };
+    C1000000000000000000000B = {isa = PBXTargetDependency; target = B10000000000000000000005; targetProxy = C1000000000000000000000A; };
   };
   rootObject = B10000000000000000000001;
 }

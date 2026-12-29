@@ -27,10 +27,23 @@ for scene in es-home en-planner en-detail en-ticket en-counter es-saved es-merch
   launch=$(SIMCTL_CHILD_HOLA_SCENE="$scene" xcrun simctl launch --terminate-running-process "$phone" "$app_id")
   pid=$(echo "$launch" | awk '{print $NF}')
   echo "Opened $scene"
-  if [[ "$scene" == "es-home" ]]; then sleep 5; else sleep 2.2; fi
+  case "$scene" in
+    es-home) sleep 7 ;;
+    en-welcome) sleep 8 ;;
+    *) sleep 4 ;;
+  esac
   kill -0 "$pid"
   xcrun simctl io "$phone" screenshot "screenshots/$scene.png"
 done
+if [[ "$CHECK_LEVEL" == full ]]; then
+  xcrun simctl terminate "$phone" "$app_id" || true
+  xcodebuild "${base[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO test >"$RUNNER_TEMP/ui.log" 2>&1 || {
+    grep -E "error:|warning:|fatal|[Ff]ailed|Test Case|Testing cancelled" "$RUNNER_TEMP/ui.log" | tail -40 || true
+    tail -15 "$RUNNER_TEMP/ui.log"
+    exit 1
+  }
+  grep -E "Test Case|Executed [[:digit:]]+ test|TEST SUCCEEDED" "$RUNNER_TEMP/ui.log"
+fi
 xcrun simctl shutdown "$phone"
 if [[ "$CHECK_LEVEL" == full ]]; then
   xcodebuild -quiet "${base[@]}" -configuration Release -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO build

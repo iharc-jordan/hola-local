@@ -99,7 +99,7 @@ struct BrandBar: View {
             .accessibilityLabel(m.en ? "Cambiar a español" : "Switch to English")
             Button { m.overlay = .business } label: {
                 Pebble(symbol: "storefront", shade: .ink, ink: .paper)
-            }.accessibilityLabel(m.t("Mi negocio","My business"))
+            }.accessibilityLabel(m.t("Mi negocio","My business")).accessibilityIdentifier("merchant")
         }.buttonStyle(.plain)
     }
 }
@@ -134,6 +134,7 @@ struct TabStrip: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .accessibilityIdentifier("tab-\(tab.rawValue)")
         .sensoryFeedback(.selection, trigger: selected) { _, new in new }
     }
 }
@@ -243,7 +244,7 @@ struct SheetTop: View {
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Spacer()
             Button { dismiss() } label: { Pebble(symbol: "xmark", shade: .ink.opacity(0.07)) }
-                .accessibilityLabel(m.t("Cerrar","Close"))
+                .accessibilityLabel(m.t("Cerrar","Close")).accessibilityIdentifier("dismiss-sheet")
         }.padding(.top, 10)
     }
 }

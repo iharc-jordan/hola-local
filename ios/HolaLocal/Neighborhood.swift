@@ -76,6 +76,7 @@ struct Neighborhood: View {
                     Tag(title: m.filter.budget.map { "\($0.people) · $\($0.pesos)" } ?? m.t("2 por $200","2 for $200"),
                         icon: "person.2.fill", selected: m.filter.budget != nil, accent: true)
                 }
+                .accessibilityIdentifier("budget")
                 if m.filter.filtering {
                     Button { clear() } label: {
                         Tag(title: m.t("Limpiar","Reset"), icon: "xmark")
@@ -146,6 +147,7 @@ struct Neighborhood: View {
                 }.foregroundStyle(Color.ink).padding(18)
                     .background(Color.mango, in: RoundedRectangle(cornerRadius: 20))
             }.buttonStyle(.plain)
+            .accessibilityIdentifier("welcome")
             HStack {
                 Button(m.t("Cómo funciona","How it works")) { m.overlay = .helper }
                 Spacer()
@@ -184,6 +186,7 @@ struct LeadCard: View {
                 .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Color.ink.opacity(0.105)))
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
+            .accessibilityIdentifier("stand-" + stand.id)
             ItemHeart(stand: stand).padding(12)
         }
     }
@@ -296,6 +299,7 @@ struct BudgetSheet: View {
                     dismiss()
                 } label: { LargeAction(label: m.t("Ver opciones","Show matches"), symbol: "fork.knife") }
                     .disabled(limit <= 0).opacity(limit > 0 ? 1 : 0.45)
+                .accessibilityIdentifier("apply-budget")
                 if m.filter.budget != nil {
                     Button(m.t("Quitar presupuesto","Remove budget")) { m.filter.budget = nil; dismiss() }
                         .frame(maxWidth: .infinity, minHeight: 44)

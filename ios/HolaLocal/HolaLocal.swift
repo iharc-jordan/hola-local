@@ -44,7 +44,6 @@ final class MarketStore: ObservableObject {
     @Published private(set) var samples: [Stand] = []
     @Published private(set) var hearts: Set<String> = []
     @Published private(set) var orders: [String: SavedOrder] = [:]
-    @Published var alertText: String?
     private var linkWaiting: URL?
     private var refreshTime = Date.distantPast
     private var sampleData = Data()
@@ -74,6 +73,7 @@ final class MarketStore: ObservableObject {
         }
         #if DEBUG
         if let scene = ProcessInfo.processInfo.environment["HOLA_SCENE"] {
+            if ProcessInfo.processInfo.environment["HOLA_FRESH"] == "1" { clearPersonalData() }
             self.checked = true
             self.demoOnly = true
             self.en = scene.contains("en-")

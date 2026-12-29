@@ -7,8 +7,6 @@ struct StandPage: View {
     @State private var showingCard = false
     @State private var quote = [String: Int]()
     @State private var changed = false
-    @State private var expanded = false
-    @State private var budgetUnits = false
 
     private var stand: Stand? { m.item(standID) }
     private var picks: Picks { m.tab == .nearby ? m.filter : Picks() }
@@ -183,7 +181,7 @@ struct StandPage: View {
             } label: {
                 Label(m.t("Elegir esta opción","Use this option"), systemImage: "checkmark.circle")
                     .font(.headline).frame(minHeight: 44)
-            }
+            }.accessibilityIdentifier("pick-meals")
         }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.mango, in: RoundedRectangle(cornerRadius: 16))
     }
@@ -255,7 +253,7 @@ struct StandPage: View {
                     showingCard = true
                 } label: {
                     LargeAction(label: m.t("Mostrar en español", "Show in Spanish") + "  ·  $\(ticket.total) MXN", symbol: "text.bubble")
-                }
+                }.accessibilityIdentifier("show-ticket")
             }
         }.padding(.horizontal, 18).padding(.vertical, 10).contentColumn()
             .background(Color.cream.ignoresSafeArea(edges: .bottom)).overlay(alignment:.top) { Divider() }
@@ -331,7 +329,7 @@ struct ShowTicket: View {
                     }
                     Text("¿Me confirma el precio y la disponibilidad? ¡Gracias!").font(.subheadline)
                 }.padding(20).frame(maxWidth: .infinity,alignment: .leading).borderPaper(20)
-                    .accessibilityElement(children: .combine).accessibilityLabel(text)
+                    .accessibilityElement(children: .combine).accessibilityLabel(text).accessibilityIdentifier("order-card")
                     .environment(\.locale, Locale(identifier: "es_MX"))
                 Text(m.t("Muéstralo al negocio. No se ha enviado nada.","Show this to the vendor. Nothing has been sent."))
                     .font(.callout).foregroundStyle(Color.slate)
@@ -347,7 +345,7 @@ struct ShowTicket: View {
                     } label: {
                         LargeAction(label: saved ? m.t("Pedido guardado","Order saved") : m.t("Guardar para repetir","Save for next time"),
                                     symbol: saved ? "bookmark.fill" : "bookmark", tint: .mango)
-                    }
+                    }.accessibilityIdentifier("save-order")
                 }
                 Button {
                     UIPasteboard.general.string = text

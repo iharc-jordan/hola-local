@@ -61,6 +61,7 @@ struct MerchantSheet: View {
                     } label: {
                         LargeAction(label: m.t("Aplicar al ejemplo","Update example"),symbol:"checkmark")
                     }
+                    .accessibilityIdentifier("apply-status")
                     if updated {
                         StatusBadge(stand: stand)
                         Button {
@@ -70,7 +71,7 @@ struct MerchantSheet: View {
                             m.show(stand.id)
                         } label: {
                             LargeAction(label: m.t("Ver como cliente","See customer view"), symbol: "eye", tint: .mango)
-                        }
+                        }.accessibilityIdentifier("preview-stand")
                     }
                 }
             }
@@ -98,6 +99,7 @@ struct MerchantSheet: View {
                         .padding(.horizontal, 5).frame(maxWidth:.infinity,minHeight:55)
                         .background(choice == state ? Color.lagoon : .cream, in: RoundedRectangle(cornerRadius:15))
                 }.buttonStyle(.plain).accessibilityAddTraits(choice == state ? [.isSelected] : [])
+                .accessibilityIdentifier("simulate-" + choice.rawValue)
             }
         }
     }
@@ -138,11 +140,13 @@ struct WelcomeSheet: View {
                 Button {
                     m.filter = Picks(budget:Budget())
                     m.go(.nearby)
-                } label: { LargeAction(label:m.t("Cena para dos por $200","Dinner for two for $200"),symbol:"fork.knife",tint:.mango) }
+                } label: { LargeAction(label:m.t("Cena para dos · hasta $200","Dinner for two · $200 budget"),symbol:"fork.knife",tint:.mango) }
+                .accessibilityIdentifier("plan-dinner")
                 Button {
                     m.filter = Picks(kind:"laundry")
                     m.go(.nearby)
                 } label: { LargeAction(label:m.t("Buscar lavandería","Find laundry"),symbol:"washer") }
+                .accessibilityIdentifier("find-laundry")
                 Button { m.go(.counter) } label: {
                     Label(m.t("Frases para el mostrador","Spanish at the counter"),systemImage:"text.bubble")
                         .font(.headline).frame(minHeight:44)
@@ -177,12 +181,14 @@ struct QRSheet: View {
 struct QRPanel: View {
     @EnvironmentObject var m: MarketStore
     let url: URL
-    var code: UIImage? {
+    @State private var code: UIImage?
+    // Defer QR rendering so the welcome page opens even on a cold Core Image cache.
+    nonisolated static func render(_ url: URL) -> UIImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(url.absoluteString.utf8)
         filter.correctionLevel = "M"
         guard let output = filter.outputImage else { return nil }
-        let context = CIContext()
+        let context = CIContext(options: [.useSoftwareRenderer: true])
         let scaled = output.transformed(by:CGAffineTransform(scaleX:9,y:9))
         guard let cg = context.createCGImage(scaled,from:scaled.extent) else { return nil }
         return UIImage(cgImage:cg)
@@ -193,11 +199,20 @@ struct QRPanel: View {
                 Image(uiImage:code).interpolation(.none).resizable().scaledToFit()
                     .frame(maxWidth:235).padding(24).background(Color.white, in: RoundedRectangle(cornerRadius:16))
                     .accessibilityLabel(m.t("Código QR para el enlace","QR code for the link"))
+                    .accessibilityIdentifier("link-qr")
+            } else {
+                ProgressView().frame(height: 235)
             }
             Text(url.absoluteString).font(.caption).textSelection(.enabled).foregroundStyle(Color.slate)
                 .multilineTextAlignment(.center)
             ShareLink(item:url) { LargeAction(label:m.t("Compartir enlace","Share link"),symbol:"square.and.arrow.up") }
         }.frame(maxWidth:.infinity)
+        .task(id: url) {
+            let link = url
+            code = nil
+            let result = await Task.detached(priority: .userInitiated) { QRPanel.render(link) }.value
+            if !Task.isCancelled { code = result }
+        }
     }
 }
 
