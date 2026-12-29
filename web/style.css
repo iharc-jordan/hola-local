@@ -277,7 +277,7 @@ body:has(.has-basket) #toast { bottom: calc(6rem + env(safe-area-inset-bottom)) 
 .owner-form { display: grid; gap: 1.25rem }
 .owner-tools { display: flex; gap: .8rem; justify-content: space-between; margin-top: 1.2rem; flex-wrap: wrap }
 .owner-tools button { font-size: .88rem }
-.field { display: grid; gap: .45rem; font-weight: 680 }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: .45rem; font-weight: 680 }
 .field input, .field select { font-weight: 480 }
 .radio-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .62rem }
 .state-choice { display: block; position: relative }
@@ -307,8 +307,8 @@ dialog::backdrop { background: #0c2321a6 }
 .sheet-header .subtle { background: var(--quiet) }
 .count-line, .budget-breakdown, .amounts { display: flex; align-items: center; justify-content: space-between; gap: .75rem }
 .count-line { font-weight: 680; padding-top: .3rem }
-.money-input { display: flex; align-items: center; gap: .45rem; background: var(--white); border: 1px solid #b7bdb1; border-radius: 12px; padding-inline: .95rem; font-size: 1.3rem }
-.money-input input[type=text] { flex: 1 1 0; min-width: 0; width: auto; border: none; background: transparent; border-radius: 0; font-weight: 740; font-size: 1.3rem; padding-inline: 0; outline: none }
+.money-input { display: flex; width: 100%; min-width: 0; align-items: center; gap: .45rem; background: var(--white); border: 1px solid #b7bdb1; border-radius: 12px; padding-inline: .95rem; font-size: 1.3rem }
+.money-input input[type=text] { flex: 1 1 0; min-width: 0; width: 0; border: none; background: transparent; border-radius: 0; font-weight: 740; font-size: 1.3rem; padding-inline: 0; outline: none }
 .money-input:focus-within { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue) }
 .money-input span { flex: 0 0 auto; white-space: nowrap; font-size: .9rem; color: var(--muted) }
 .amount-chip { flex: 1; font-size: .95rem; border: 1px solid var(--rule); border-radius: 30px; background: var(--white) }
