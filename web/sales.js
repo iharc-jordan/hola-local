@@ -250,7 +250,23 @@ function salesWeek(report) {
   return { from, through, sales, expenses, saleCount, expenseCount, average, days, byMethod, items };
 }
 
-function salesDesk({ lang = 'es', profile, book, perform, onBack, loadWeek }) {
+// A second device can change a selection's price, name or portion. Preserve
+// matching quantities, drop deleted items and require a fresh review before
+// showing a new change calculation. Unselected changes need no interruption.
+function reconcileSaleMenu(previous, latest, qty) {
+  if (!Array.isArray(latest) || !latest.length) throw new Error('Missing menu');
+  const current = new Map(latest.map(item => [item.id, item]));
+  let changed = false;
+  for (const id of qty.keys()) {
+    const old = previous.find(item => item.id === id), next = current.get(id);
+    if (!next) qty.delete(id);
+    if (!old || !next || old.price !== next.price || ['es', 'en'].some(code =>
+      old.name?.[code] !== next.name?.[code] || old.detail?.[code] !== next.detail?.[code])) changed = true;
+  }
+  return changed;
+}
+
+function salesDesk({ lang = 'es', profile, book, perform, onBack, loadWeek, loadProfile }) {
   const en = lang === 'en', t = (es, english) => en ? english : es;
   const tr = key => label(key, en);
   const root = el('section', { class: 'sd-desk', lang: t('es-MX', 'en'), ...mark('desk') });
@@ -260,9 +276,10 @@ function salesDesk({ lang = 'es', profile, book, perform, onBack, loadWeek }) {
   });
   const stampOf = value => date.format(new Date(value)) + ' · ' + localStamp(value).slice(11, 16);
   const nameOf = item => item.name[en ? 'en' : 'es'] || item.name.es;
-  const qty = new Map(), items = profile.items;
+  const qty = new Map();
+  let items = profile.items;
   const basket = () => salesBasket(items, qty);
-  const initialMethod = METHODS.find(key => profile.payments?.includes(key)) || 'cash';
+  let initialMethod = METHODS.find(key => profile.payments?.includes(key)) || 'cash';
   const amountHint = t('Usa pesos de 0 a 99,999,999.99 con hasta dos decimales.',
     'Use 0 to 99,999,999.99 pesos, up to two decimal places.');
   const external = t('Cobra por tu cuenta. Aquí solo registras el pago recibido.',
@@ -328,6 +345,43 @@ function salesDesk({ lang = 'es', profile, book, perform, onBack, loadWeek }) {
     paint('workspace');
   }
 
+  const changedQuote = t('El menú cambió. Revisa los artículos y el nuevo total antes de cobrar.',
+    'The menu changed. Review the items and new total before taking payment.');
+  async function refreshMenu() {
+    if (!loadProfile) return false;
+    const next = await loadProfile();
+    if (!next || next.id !== profile.id || !Array.isArray(next.items) || !next.items.length)
+      throw new Error(t('No pudimos comprobar tu menú.', 'Could not check your menu.'));
+    const changed = reconcileSaleMenu(items, next.items, qty);
+    profile = next;
+    items = next.items;
+    initialMethod = METHODS.find(key => profile.payments?.includes(key)) || 'cash';
+    if (changed) {
+      cash = search = '';
+      if (mode === 'checkout') mode = 'sale';
+    }
+    return changed;
+  }
+  async function reviewSale() {
+    if (working || ledger.pending || ledger.stale) return;
+    if (!loadProfile) { go('checkout'); return; }
+    working = true;
+    message = failure = '';
+    root.setAttribute('aria-busy', 'true');
+    root.querySelectorAll('button,input').forEach(node => { node.disabled = true; });
+    root.querySelector('[data-sd="working"]').textContent = t('Comprobando precios…', 'Checking prices…');
+    try {
+      if (await refreshMenu()) failure = changedQuote;
+      else if (qty.size) mode = 'checkout';
+    } catch (error) {
+      failure = error?.message || t('No pudimos comprobar los precios.', 'Could not check the prices.');
+    } finally {
+      working = false;
+      root.removeAttribute('aria-busy');
+      paint(failure ? 'status' : 'workspace');
+    }
+  }
+
   async function run(action) {
     if (working) return;
     const read = action.op === 'read', retry = action.op === 'retry';
@@ -344,6 +398,7 @@ function salesDesk({ lang = 'es', profile, book, perform, onBack, loadWeek }) {
     root.querySelectorAll('button,input').forEach(node => { node.disabled = true; });
     root.querySelector('[data-sd="working"]').textContent = t('Consultando el turno…', 'Checking the shift…');
     try {
+      const reviewed = read && !action.id && await refreshMenu();
       const next = await (read ? ledger.read(action.id) : retry ? ledger.retry() : ledger.submit(action));
       if (shift !== next.active?.id) { resetDrafts(); mode = 'sale'; }
       if (read) {
@@ -354,7 +409,8 @@ function salesDesk({ lang = 'es', profile, book, perform, onBack, loadWeek }) {
           limit = 8;
         } else {
           detail = null;
-          message = t('Turno actualizado.', 'Shift refreshed.');
+          if (reviewed) failure = changedQuote;
+          else message = t('Turno actualizado.', 'Shift refreshed.');
         }
       } else {
         message = done[op];
@@ -369,14 +425,14 @@ function salesDesk({ lang = 'es', profile, book, perform, onBack, loadWeek }) {
       failure = error?.message || t('Revisa tu conexión.', 'Check your connection.');
       if (ledger.stale) {
         try {
+          const pricesChanged = op === 'sale' && await refreshMenu();
           const next = await ledger.read();
           if (shift !== next.active?.id) resetDrafts();
           detail = null;
           mode = 'sale';
           failure += ' ' + t('Turno actualizado. Revisa los movimientos y precios antes de continuar.',
             'Shift refreshed. Check activity and prices before continuing.');
-          if (op === 'sale' && onBack) failure += ' ' + t('Si cambió el menú, vuelve a Mi negocio para cargar los precios.',
-            'If the menu changed, go back to My business to reload prices.');
+          if (pricesChanged) failure += ' ' + changedQuote;
         } catch {
           // Writes stay disabled until a fresh read succeeds.
         }
@@ -416,6 +472,7 @@ function salesDesk({ lang = 'es', profile, book, perform, onBack, loadWeek }) {
     }, 'sd-main-btn');
     const update = () => {
       submit.disabled = amount() === null;
+      submit.textContent = t('Abrir turno', 'Open shift') + (submit.disabled ? '' : ' · ' + formatMXN(amount()));
       note.textContent = submit.disabled ? amountHint : '';
     };
     const field = input('opening', t('Efectivo inicial · opcional', 'Opening cash · optional'), opening,
@@ -433,7 +490,7 @@ function salesDesk({ lang = 'es', profile, book, perform, onBack, loadWeek }) {
     const count = el('span', 'sd-pill');
     const tally = el('strong', { class: 'sd-money', ...mark('total') });
     const warning = el('p', { class: 'sd-warning', role: 'status' });
-    const proceed = button('checkout', t('Revisar venta', 'Review sale'), () => go('checkout'), 'sd-gold');
+    const proceed = button('checkout', t('Revisar venta', 'Review sale'), reviewSale, 'sd-gold');
     const clear = button('clear', t('Vaciar', 'Clear'), () => {
       resetBasket(); paint('workspace');
     }, 'sd-link');
@@ -864,4 +921,4 @@ function salesDesk({ lang = 'es', profile, book, perform, onBack, loadWeek }) {
   return root;
 }
 
-export { salesDesk, salesSession, salesBasket, salesWeek, parseCents, shiftCSV, formatMXN };
+export { salesDesk, salesSession, salesBasket, reconcileSaleMenu, salesWeek, parseCents, shiftCSV, formatMXN };

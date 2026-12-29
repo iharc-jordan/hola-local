@@ -312,7 +312,7 @@ struct OwnerDesk: View {
                                 .accessibilityIdentifier("owner-reset")
                             Button { publish(pending) } label: {
                                 LargeAction(label: pending.summary(stand, english: english), symbol: "checkmark")
-                            }.accessibilityIdentifier("owner-stock-publish")
+                            }.accessibilityIdentifier("owner-publish")
                                 .disabled(pending.status == nil)
                         }
                     }

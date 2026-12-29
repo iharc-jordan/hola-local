@@ -221,7 +221,7 @@ function page(render,contents,opts={}){
   },'line');
   language.lang=lang==='es'?'en':'es';
   const brand=el('a',{href:'/?lang='+lang,class:'brand'},el('img',{src:'./art/mark.png',width:38,height:38,alt:''}),'Hola Local');
-  top.replaceChildren(brand,row(language,actor&&!opts.lock?btn('account',t('Cuenta','Account'),()=>{if(leaveSales())account()},'soft'):null));
+  top.replaceChildren(brand,row(language,actor&&!opts.lock?btn('account',t('Cuenta','Account'),()=>{if(leaveSales())return visitAccount()},'soft'):null));
   const banner=actor?.practice?box('practice',t('PRÁCTICA PRIVADA · Usa solo datos ficticios.','PRIVATE PRACTICE · Use sample details only.')):null;
   main.replaceChildren(...[banner,contents].filter(Boolean));
   document.title=t('Acceso privado','Private access')+' · Hola Local';
@@ -523,10 +523,7 @@ function testQR(result){
   const canvas=qr(url,t('QR para probar el menú en otro teléfono','Try the menu on another phone'));
   const boxQR=box('panel centered stack test-code',sub(actor.profile.name),canvas,
     btn('try-menu',t('Probar menú aquí','Try the menu here'),()=>window.open(url,'_blank','noopener,noreferrer'),'soft'),
-    btn('end-trial',t('Terminar prueba ahora','End test now'),async()=>{
-      await api('endTrial',{id:result.id});await refresh();
-      announce(t('QR de prueba desactivado.','Test QR disabled.'));
-    },'text-danger'));
+    stopTest(result.id));
   page(()=>testQR(result),narrow(tag(t('Solo práctica','Practice only')),
     title(t('Prueba como cliente','Try the customer view')),
     p(t('Escanea el QR con tu otro teléfono. Quien tenga este enlace temporal podrá ver el menú de prueba. No lo publiques.',
@@ -535,6 +532,12 @@ function testQR(result){
   boxQR.prepend(timer(result.ends,()=>{
     if(boxQR.isConnected){home();announce(t('Terminó la prueba.','The test ended.'))}
   }));
+}
+function stopTest(id){
+  return btn('end-trial',t('Terminar prueba ahora','End test now'),async()=>{
+    await api('endTrial',{id});await refresh();
+    announce(t('QR de prueba desactivado.','Test QR disabled.'));
+  },'text-danger');
 }
 function explainTest(){
   page(explainTest,narrow(tag(t('Práctica privada','Private test')),
@@ -545,6 +548,9 @@ function explainTest(){
         'Only the test location, hours, prices and availability are shown. No phone numbers, delivery links, sales, expenses or real ordering.')),
       hint(t('Al generar otro QR, se desactiva el anterior.','Creating a new test QR replaces the old one.')),
       btn('start-trial',t('Crear QR de prueba','Create test QR'),makeTest,'primary'),
+      hint(t('Puedes desactivar cualquier QR de prueba anterior, incluso si lo creaste en otro dispositivo.',
+        'You can disable an earlier test QR here, even if you created it on another device.')),
+      stopTest(actor.profile.id),
       btn('dashboard',t('Volver al panel','Back to dashboard'),home,'line'))));
 }
 async function viewPublicQR(id,locale='es',success=false){
@@ -825,6 +831,29 @@ function assistWarning(){
   return t('Solo si confías en quien te registró. Podrá restablecer tu cuenta y acceder a tu ficha y a tus registros privados de ventas y gastos. Si prefieres hacerlo tú, guarda tu código de recuperación.',
     'Only enable this if you trust your original organizer. They could reset your account and access your listing and private sales and expense records. You can always use your own recovery code instead.');
 }
+// The browser can remain open while the owner edits the menu or permissions
+// from another phone. Avoid using a stale profile or a different account.
+async function freshOwner(expected){
+  const latest=await api('me');
+  if(latest.role!=='owner'||latest.login!==expected.login||latest.practice!==expected.practice||
+     !latest.profile?.id||latest.profile.id!==expected.profile?.id)throw problem('session',401);
+  return latest;
+}
+async function visitAccount(){
+  if(actor?.role==='owner')actor=await freshOwner(actor);
+  account();
+}
+async function checkAssistance(){
+  const before=actor;
+  actor=await freshOwner(before);
+  if(before.allowAssist!==actor.allowAssist||before.hasSponsor!==actor.hasSponsor){
+    account();
+    announce(t('El permiso cambió en otro dispositivo. Revisa su estado actual.',
+      'The permission changed on another device. Check its current status.'));
+    return;
+  }
+  assistance();
+}
 function assistance(){
   const allow=!actor.allowAssist;
   const name=allow?t('Activar recuperación presencial','Enable in-person recovery'):
@@ -878,7 +907,7 @@ function account(){
       btn('backup',t('Reemplazar código de recuperación','Replace recovery code'),()=>security('backup'),'soft'),
       owner&&(actor.hasSponsor||actor.allowAssist)?btn('assistance',actor.allowAssist?
         t('Recuperación presencial · Activada','In-person recovery · On'):
-        t('Recuperación presencial · Desactivada','In-person recovery · Off'),assistance,'soft'):null,
+        t('Recuperación presencial · Desactivada','In-person recovery · Off'),checkAssistance,'soft'):null,
       btn('signout-others',t('Cerrar las demás sesiones','Sign out other devices'),async()=>{
         await api('signoutOthers');announce(t('Se cerraron las demás sesiones.','Other devices signed out.'));
       },'soft'),
@@ -913,9 +942,17 @@ function channels(){
   page(channels,node);
 }
 async function sales(){
+  const owner=actor;
+  actor=await freshOwner(owner);
   const book=(await api('book',{op:'read'})).book;
   function present(data){
     const node=salesDesk({lang,profile:actor.profile,book:data,
+      loadProfile:async()=>{
+        const latest=await freshOwner(owner);
+        if(actor?.login!==owner.login)throw problem('session',401);
+        actor=latest;
+        return latest.profile;
+      },
       loadWeek:async()=>(await api('book',{op:'week'})).week,
       onBack:()=>run(()=>refresh()),perform:async payload=>{
       const response=await api('book',payload);data=response.book;return data;
@@ -953,7 +990,7 @@ function owner(){
     onStatus:d=>ownerChange('status',d),onPrice:d=>ownerChange('price',d),onHours:d=>ownerChange('hours',d),
     onEdit:()=>edit(actor.profile,{owner:true}),onRenew:()=>approval(actor.profile,{owner:true}),
     onView:view,practice:actor.practice,onShare:()=>actor.practice?explainTest():viewPublicQR(actor.profile.id),
-    onRefresh:()=>refresh(),onAccount:account,onSales:sales,onChannels:channels});
+    onRefresh:()=>refresh(),onAccount:visitAccount,onSales:sales,onChannels:channels});
   page(owner,node);
 }
 function home(){

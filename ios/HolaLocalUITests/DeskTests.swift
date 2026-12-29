@@ -33,7 +33,8 @@ final class DeskTests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout:8),"Missing \(field)")
         input.tap()
         input.typeText(text)
-        if app.buttons["setup-done"].exists { app.buttons["setup-done"].firstMatch.tap() }
+        let done=app.buttons[field.hasPrefix("sales-") ? "sales-keyboard-done" : "setup-done"].firstMatch
+        if done.exists && done.isHittable { done.tap() }
     }
 
     func testOrganizerConsentAndPrivateHandoff() {
@@ -80,7 +81,9 @@ final class DeskTests: XCTestCase {
         let app=start("es-merchant-owner")
         tap("owner-status-open",app)
         tap("owner-publish",app)
-        XCTAssertTrue(app.staticTexts["owner-success"].firstMatch.waitForExistence(timeout:8))
+        let updated = app.staticTexts["owner-success"].firstMatch.waitForExistence(timeout:10)
+        if !updated { recordScreen("notice-after-save") }
+        XCTAssertTrue(updated)
         tap("owner-dismiss-message",app)
         tap("owner-book",app)
         tap("sales-open",app)
@@ -90,6 +93,56 @@ final class DeskTests: XCTestCase {
         tap("sales-plus-pastor",app)
         XCTAssertTrue(app.buttons["sales-sale-save"].firstMatch.waitForExistence(timeout:8))
     }
+
+    #if HOLA_SQL_CHECK
+    // Swift forms submit real amounts and revisions to an isolated instance
+    // of the production desk, ledger and SQL migrations.
+    func testShiftWithAnotherDeviceAndDatabase() {
+        let app = start("en-merchant-owner-sql")
+        @MainActor func expectText(_ key: String, _ text: String, line: UInt = #line) {
+            let node = app.descendants(matching: .any)[key].firstMatch
+            let exists = node.waitForExistence(timeout: 12)
+            if !exists || !node.label.contains(text) { recordScreen("check-" + key) }
+            XCTAssertTrue(exists, "Missing \(key)", line: line)
+            if exists { XCTAssertTrue(node.label.contains(text), "Unexpected \(key) value \(node.label)", line: line) }
+        }
+        @MainActor func verifySaved(_ text: String) {
+            expectText("sales-success", text)
+            tap("sales-dismiss-message", app)
+        }
+        tap("owner-account", app)
+        tap("desk-assistance", app)
+        expectText("desk-assistance-status", "Enabled")
+        tap("desk-back", app)
+        tap("desk-back", app)
+        tap("owner-book", app)
+        tap("sales-open", app)
+        enter("200", "sales-opening", app)
+        tap("sales-open-save", app)
+        verifySaved("Shift opened")
+        // The second device now changes the unit price from 24 to 27.
+        tap("sales-sale", app)
+        tap("sales-plus-pastor", app)
+        tap("sales-plus-pastor", app)
+        enter("100", "sales-tendered", app)
+        expectText("sales-change", "$46")
+        tap("sales-sale-save", app)
+        verifySaved("Sale recorded")
+        tap("sales-expense", app)
+        enter("18.50", "sales-amount", app)
+        tap("sales-category-supplies", app)
+        tap("sales-expense-save", app)
+        verifySaved("Expense recorded")
+        tap("sales-close", app)
+        enter("235.50", "sales-counted", app)
+        expectText("sales-difference", "$0")
+        tap("sales-close-save", app)
+        verifySaved("Shift closed")
+        tap("sales-week", app)
+        expectText("sales-week-sales", "$54")
+        expectText("sales-week-expenses", "$18.50")
+    }
+    #endif
 
     func testOwnerCanEndAPrivateMenuPreview() {
         let app=start("es-merchant-owner")

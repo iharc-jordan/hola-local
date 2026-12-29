@@ -199,11 +199,14 @@ struct OwnerDeskStatus: View {
                 Text(plan).font(.footnote.weight(.medium)).foregroundStyle(Color.slate)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("owner-plan")
-                Button { publish(shift) } label: {
-                    LargeAction(label: practice ? t("Guardar prueba", "Save practice update") :
-                                    t("Publicar aviso", "Publish update"), symbol: "checkmark")
-                }.disabled(shift.status == nil).opacity(shift.status == nil ? 0.48 : 1)
-                    .accessibilityIdentifier("owner-publish")
+                // A changed notice has one action pinned below the scroll view.
+                // Renewing an existing notice without edits is a separate action.
+                if !dirty, shift.status != nil {
+                    Button { publish(shift) } label: {
+                        LargeAction(label: t("Renovar aviso", "Renew update"), symbol: "arrow.clockwise")
+                    }
+                    .accessibilityIdentifier("owner-renew-notice")
+                }
             }
             .padding(16).buttonStyle(.plain)
         }

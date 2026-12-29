@@ -16,3 +16,9 @@ The suite exercises the actual desk handler and anonymous listing view, includin
 Assisted recovery starts off unless the owner explicitly opts in. Tests cover both roles, password confirmation, revocation and removal of the original organizer. A self-service reset invalidates pending codes while keeping the owner's preference. Completing an assisted reset turns assistance off.
 
 Auth is simulated and queries use one connection. Run the separate SQL policy suites and local service integration checks for real Auth, concurrent database sessions and the HTTP delivery layer.
+
+## iPhone register integration
+
+The full simulator job also runs [phone-register.mjs](phone-register.mjs). It creates a fresh practice organizer and owner using the real handler and database migrations with stub Auth, then accepts only `me` and `book` commands on loopback. A second device's changes are simulated on the server. The UI must read the current permission and unit price before selling. The server checks amounts in centavos, the drawer count, no public listing and the seven-day result. The job fails unless the register completes the entire sequence.
+
+The test route is compiled only for the dedicated Debug simulator check with `HOLA_SQL_CHECK`. No native session or API key is sent. The shipping app and normal Xcode runs never use this transport. The database is discarded when the test process ends.

@@ -107,6 +107,25 @@ final class DeskService: ObservableObject {
         func failed(_ code: String) -> DeskFailure { DeskFailure(code: code, en: en) }
         let action = body["action"] as? String ?? ""
         #if DEBUG && targetEnvironment(simulator)
+        #if HOLA_SQL_CHECK
+        if ProcessInfo.processInfo.environment["HOLA_SCENE"] == "en-merchant-owner-sql" {
+            // Only the local test register can receive these two operations.
+            // This branch has no access to native sessions, passwords or Auth.
+            guard ["me","book"].contains(action),
+                  let local = URL(string:"http://127.0.0.1:46907/register") else { throw failed("invalid") }
+            var input = URLRequest(url:local)
+            input.httpMethod = "POST"
+            input.setValue("application/json", forHTTPHeaderField:"Content-Type")
+            input.setValue("simulator", forHTTPHeaderField:"x-hola-check")
+            input.httpBody = try JSONSerialization.data(withJSONObject:body)
+            let (data,response) = try await Self.network.data(for:input)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url == local,
+                  let json = try JSONSerialization.jsonObject(with:data) as? [String:Any] else {
+                throw failed("unavailable")
+            }
+            return try DeskSnapshot.decode(json)
+        }
+        #endif
         if example.enabled { return try example.request(body, market: market) }
         #endif
         guard market.config.endpoint.scheme == "https" else { throw failed("unavailable") }

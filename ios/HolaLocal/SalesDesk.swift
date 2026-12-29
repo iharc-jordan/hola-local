@@ -24,7 +24,6 @@ struct SalesDesk: View {
     @State private var working = false
     @State private var failure: String?
     @State private var success: String?
-    @State private var recheckPrices = false
     @State private var refreshedMenu: SetupProfile?
     @State private var justClosed: String?
 
@@ -163,7 +162,7 @@ struct SalesDesk: View {
         return VStack(alignment: .leading, spacing: 14) {
             SalesSummary(shift: shift, english: english)
             HStack(alignment: .top, spacing: 10) {
-                Button { open(.sale(version)) } label: {
+                Button { startSale(shift.id) } label: {
                     LargeAction(label: t("Venta", "Sale"), symbol: "plus", tint: .mango)
                 }.accessibilityIdentifier("sales-sale")
                 Button { open(.expense(version)) } label: {
@@ -241,6 +240,7 @@ struct SalesDesk: View {
                         Button { self.success = nil } label: {
                             Image(systemName: "xmark").frame(width: 44, height: 44)
                         }.accessibilityLabel(t("Cerrar aviso", "Dismiss message"))
+                            .accessibilityIdentifier("sales-dismiss-message")
                     }
                 }
             }
@@ -277,6 +277,18 @@ struct SalesDesk: View {
         }
     }
 
+    // Load current prices before quoting a sale. A closed or replaced shift
+    // must never receive a transaction intended for the previous drawer.
+    private func startSale(_ shiftID: String) {
+        guard !working, failure == nil, screen == nil else { return }
+        Task { @MainActor in
+            await read()
+            guard failure == nil, !working, screen == nil, let latest = book?.active,
+                  latest.id == shiftID, let version = latest.version, latest.closedAt == nil else { return }
+            open(.sale(version))
+        }
+    }
+
     private func open(_ destination: SalesScreen) {
         guard !working, failure == nil else { return }
         success = nil
@@ -289,14 +301,14 @@ struct SalesDesk: View {
         success = nil
         defer { working = false }
         do {
-            // A changed unit price can reject a sale. Fetch a new owner menu
-            // before the owner builds a fresh record with the current prices.
-            if recheckPrices {
+            // A laptop or another phone may have edited the menu. Refresh it
+            // along with the register, without replacing an open sale form.
+            if id == nil {
                 let fresh = try await call(["action": "me"])
-                guard let menu = fresh.profile, menu.id == profile.id else { failure = invalid; return }
+                guard fresh.role == "owner", fresh.practice == practice,
+                      let menu = fresh.profile, menu.id == profile.id else { failure = invalid; return }
                 refreshedMenu = menu
                 update(fresh)
-                recheckPrices = false
             }
             var payload: [String: Any] = ["action": "book", "op": "read"]
             if let id { payload["id"] = id }
@@ -333,7 +345,6 @@ struct SalesDesk: View {
                 let response = try await call(payload)
                 guard let latest = response.book else {
                     failure = invalid
-                    recheckPrices = op == "sale"
                     return
                 }
                 book = latest
@@ -350,7 +361,6 @@ struct SalesDesk: View {
             } catch {
                 // Never resubmit an uncertain payment record automatically.
                 failure = error.localizedDescription
-                recheckPrices = op == "sale"
             }
         }
     }

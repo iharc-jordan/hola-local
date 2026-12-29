@@ -1,5 +1,5 @@
 #!/bin/bash
-# Only fictional, offline demo screens can be captured in this job.
+# Only fictional screens from the simulator fixtures and local test database.
 set -euo pipefail
 mkdir -p screenshots
 trap 'echo "iPhone checks stopped at line $LINENO"; exit 1' ERR
@@ -23,8 +23,12 @@ print((found or pool[0])['udid'])
 PY
 )
 xcrun simctl boot "$phone" || xcrun simctl bootstatus "$phone" -b
+debug_flags=('OTHER_SWIFT_FLAGS=$(inherited)')
+if [[ "$CHECK_LEVEL" == full ]]; then
+  debug_flags=('OTHER_SWIFT_FLAGS=$(inherited) -D HOLA_SQL_CHECK')
+fi
 echo "Building simulator application on $(date -u)"
-xcodebuild -quiet "${base[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$phone" CODE_SIGNING_ALLOWED=NO build
+xcodebuild -quiet "${base[@]}" -configuration Debug "${debug_flags[@]}" -destination "platform=iOS Simulator,id=$phone" CODE_SIGNING_ALLOWED=NO build
 app="$derived/Build/Products/Debug-iphonesimulator/HolaLocal.app"
 test -s "$app/art/tacos.png" && test -s "$app/demo.json" && test -s "$app/config.json"
 echo "Debug app built, waiting for simulator $(date -u)"
@@ -34,11 +38,27 @@ if [[ "$CHECK_LEVEL" == large-type ]]; then
   xcrun simctl ui "$phone" content_size extra-extra-extra-large
 fi
 if [[ "$CHECK_LEVEL" == full ]]; then
+  # The local register test has no signing inputs or remote credentials.
+  register_log="$RUNNER_TEMP/register-check.log"
+  HOLA_PHONE_CHECK=1 node supabase/tests/phone-register.mjs >"$register_log" 2>&1 &
+  register_pid=$!
+  stop_register() {
+    kill "$register_pid" 2>/dev/null || true
+    wait "$register_pid" 2>/dev/null || true
+  }
+  trap stop_register EXIT
+  for tick in {1..45}; do
+    if grep -q 'Private register ready' "$register_log"; then break; fi
+    kill -0 "$register_pid" || { tail -12 "$register_log"; exit 1; }
+    sleep 1
+  done
+  grep -q 'Private register ready' "$register_log" || { tail -12 "$register_log"; exit 1; }
   echo "Exercising the interfaces $(date -u)"
-  xcodebuild "${base[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/HolaTests.xcresult" test 2>&1 | tee "$RUNNER_TEMP/ui.log" | awk '/Test Case|Executed [0-9]+ test|TEST SUCCEEDED|error:|fatal error/ {print substr($0,1,420); fflush()}' || {
+  xcodebuild "${base[@]}" -configuration Debug "${debug_flags[@]}" -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/HolaTests.xcresult" test 2>&1 | tee "$RUNNER_TEMP/ui.log" | awk '/Test Case|Executed [0-9]+ test|TEST SUCCEEDED|error:|fatal error/ {print substr($0,1,420); fflush()}' || {
     grep -E "error:|warning:|fatal|[Ff]ailed|Test Case|Testing cancelled" "$RUNNER_TEMP/ui.log" | tail -40 || true
     grep -B12 -A4 "error:.*DeskTests" "$RUNNER_TEMP/ui.log" | tail -90 || true
     tail -15 "$RUNNER_TEMP/ui.log"
+    tail -20 "$register_log"
     # Debug tests use fictional profiles with an offline service. Save only
     # their rendered failure screenshots, never a simulator state bundle.
     if [[ -d "$RUNNER_TEMP/HolaTests.xcresult" ]]; then
@@ -50,6 +70,9 @@ if [[ "$CHECK_LEVEL" == full ]]; then
     exit 1
   }
   grep -E "Test Case|Executed [[:digit:]]+ test|TEST SUCCEEDED" "$RUNNER_TEMP/ui.log"
+  grep -F 'Register verified from opening to weekly report' "$register_log" || { tail -20 "$register_log"; exit 1; }
+  stop_register
+  trap - EXIT
 fi
 swiftc tools/verify-frame.swift -o "$RUNNER_TEMP/verify-frame"
 for scene in es-home en-planner en-detail en-ticket en-counter en-repeat es-saved es-merchant en-welcome en-merchant-organizer es-merchant-owner; do

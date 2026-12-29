@@ -19,6 +19,9 @@ struct BusinessPortal: View {
     @State private var saved = false
     @State private var remember = true
     @State private var confirming = false
+    private enum PermissionState { case loading, ready, unavailable }
+    @State private var permissionState: PermissionState = .loading
+    @State private var permissionQuery: UUID?
     @FocusState private var focused: Field?
 
     private enum Field: Hashable { case name, current, password, repeatPassword, code }
@@ -129,10 +132,18 @@ struct BusinessPortal: View {
                 service.needsLogin=false
             }
         }
+        .task(id: permissionQuery) {
+            if let id = permissionQuery { await readPermission(id) }
+        }
         .onChange(of: phase) { _, next in
-            if next == .background, place == .assistance {
+            guard place == .account || place == .assistance else { return }
+            if next == .background {
                 focused = nil
                 current = ""
+                permissionQuery = nil
+                permissionState = .loading
+            } else if next == .active, permissionQuery == nil, service.account?.role == "owner" {
+                permissionQuery = UUID()
             }
         }
         .onDisappear { if place == .assistance { current = "" } }
@@ -144,7 +155,13 @@ struct BusinessPortal: View {
         case .login: signIn
         case .account: management
         case .assistance:
-            if let owner = assistanceOwner { assistance(owner) }
+            if permissionState != .ready {
+                permissionCheck
+            } else if let owner = assistanceOwner {
+                assistance(owner)
+            } else {
+                Text(t("Ya no tienes un organizador asignado.", "Your account no longer has an assigned organizer."))
+            }
         case .activate,.security,.reset,.backup,.remove: credentials
         case .recovery: backupScreen
         default: EmptyView()
@@ -252,6 +269,9 @@ struct BusinessPortal: View {
             Text(service.account?.role == "organizer" ?
                  t("Se eliminarán tu acceso de organizador, el borrador y las entregas pendientes. Los negocios conservarán sus cuentas.",
                    "This deletes organizer access, your draft and pending handoffs. Businesses keep their own accounts.") :
+                 service.account?.practice == true ?
+                 t("Se eliminarán tu cuenta de prueba, la ficha, las revisiones, las ventas y los gastos. Descarga una copia en la web antes de continuar.",
+                   "This deletes your practice account, listing, reviews, sales and expenses. Download a copy on the web first.") :
                  t("Tu cuenta, ficha y registros de ventas y gastos se eliminarán. Exporta tus registros en la web antes de continuar. Se conserva un registro de autorización sin el contenido de tu ficha.",
                    "This deletes your account, listing, sales and expenses. Export your records on the web first. An authorization record remains without the listing content."))
             Button(role:.destructive) { confirming=true } label: {
@@ -303,7 +323,9 @@ struct BusinessPortal: View {
             Label(t("Nuevo código de recuperación","New recovery code"),systemImage:"rectangle.and.pencil.and.ellipsis")
                 .frame(minHeight:44)
         }.accessibilityIdentifier("desk-backup")
-        if let owner = assistanceOwner {
+        if service.account?.role == "owner", permissionState != .ready {
+            permissionCheck
+        } else if let owner = assistanceOwner {
             Button { move(.assistance) } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "person.badge.key")
@@ -354,6 +376,45 @@ struct BusinessPortal: View {
         }.accessibilityIdentifier("desk-remove")
     }
 
+    // Another signed-in device may have granted or revoked this permission.
+    // Do not show a cached value or offer a change until it has been checked.
+    @ViewBuilder private var permissionCheck: some View {
+        if permissionState == .unavailable {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(t("No pudimos comprobar el permiso de recuperación en persona.",
+                       "Couldn’t check your in-person recovery permission."))
+                    .font(.subheadline).foregroundStyle(Color.orangeInk)
+                Button {
+                    permissionState = .loading
+                    permissionQuery = UUID()
+                } label: {
+                    Label(t("Volver a intentar", "Try again"), systemImage: "arrow.clockwise")
+                        .frame(minHeight: 44)
+                }.accessibilityIdentifier("desk-permission-retry")
+            }
+        } else {
+            ProgressView(t("Comprobando permiso de recuperación…", "Checking recovery permission…"))
+                .frame(minHeight: 48)
+        }
+    }
+
+    @MainActor private func readPermission(_ id: UUID) async {
+        guard let before = service.account, before.role == "owner" else { return }
+        do {
+            let data = try await request(["action":"me"])
+            guard !Task.isCancelled, permissionQuery == id, before.login == service.account?.login else { return }
+            guard data.role == "owner", data.login == before.login, data.practice == before.practice,
+                  data.profile?.id == before.profile?.id, data.allowAssist != nil else {
+                permissionState = .unavailable
+                return
+            }
+            apply(data)
+            permissionState = .ready
+        } catch {
+            if !Task.isCancelled, permissionQuery == id { permissionState = .unavailable }
+        }
+    }
+
     private func assistanceStatus(_ allowed: Bool) -> String {
         allowed ? t("Activada", "Enabled") : t("Desactivada", "Off")
     }
@@ -387,7 +448,8 @@ struct BusinessPortal: View {
     }
 
     private func setAssistance(to desired: Bool) {
-        guard place == .assistance, !working, let owner = assistanceOwner, !current.isEmpty,
+        guard place == .assistance, permissionState == .ready, !working,
+              let owner = assistanceOwner, !current.isEmpty,
               (owner.allowAssist == true) != desired, !desired || owner.hasSponsor == true else { return }
         let credential = current
         current = ""
@@ -407,6 +469,8 @@ struct BusinessPortal: View {
         focused=nil;message="";current="";password="";repeated="";code="";saved=false
         if next != .recovery { backup="" }
         place=next
+        permissionState = .loading
+        permissionQuery = (next == .account || next == .assistance) && service.account?.role == "owner" ? UUID() : nil
     }
     private func request(_ body:[String:Any]) async throws -> DeskSnapshot {
         try await service.request(body,market:market)

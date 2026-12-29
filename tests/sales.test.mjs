@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { formatMXN, parseCents, salesBasket, salesSession, salesWeek, shiftCSV } from '../web/sales.js';
+import { formatMXN, parseCents, reconcileSaleMenu, salesBasket, salesSession, salesWeek, shiftCSV } from '../web/sales.js';
 
 const activeId = '00000000-0000-4000-8000-000000000001';
 const version = '00000000-0000-4000-8000-000000000002';
@@ -298,4 +298,27 @@ test('the mount has no browser storage, network adapter or offline-cache route',
   const assets = readFileSync(new URL('../web/offline-assets.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /localStorage|sessionStorage|indexedDB|serviceWorker|innerHTML|fetch\s*\(|document\.cookie/);
   assert.doesNotMatch(assets, /\/sales\.(?:js|css)|\/manage\.html|\/api\/desk/);
+});
+
+test('a price or portion edit on another device requires a new review and keeps quantities', () => {
+  const menu = [{ id: 'taco', name: { es: 'Taco' }, detail: { es: '1 pieza' }, price: 24 }];
+  const qty = new Map([['taco', 2]]);
+  const updated = [{ ...menu[0], price: 27 }];
+  assert.equal(reconcileSaleMenu(menu, updated, qty), true);
+  assert.equal(qty.get('taco'), 2);
+  assert.equal(salesBasket(updated, qty).total, 5400);
+  assert.equal(reconcileSaleMenu(updated, structuredClone(updated), qty), false);
+  assert.equal(reconcileSaleMenu(updated, [{ ...updated[0], detail: { es: '2 piezas' } }], qty), true);
+  assert.equal(reconcileSaleMenu(updated, [{ ...updated[0], name: { es: 'Torta' } }], qty), true);
+});
+
+test('removed products cannot remain on the bill and unselected repricing leaves a basket intact', () => {
+  const taco = { id: 'taco', price: 27 }, water = { id: 'water', price: 18 };
+  const qty = new Map([['taco', 2]]);
+  assert.equal(reconcileSaleMenu([taco, water], [taco, { ...water, price: 20 }], qty), false);
+  assert.equal(qty.size, 1);
+  assert.throws(() => reconcileSaleMenu([taco], null, qty));
+  assert.equal(qty.get('taco'), 2);
+  assert.equal(reconcileSaleMenu([taco, water], [water], qty), true);
+  assert.equal(qty.size, 0);
 });

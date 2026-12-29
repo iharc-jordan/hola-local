@@ -581,8 +581,9 @@ export function ownerDesk({ stand, lang, expiresAt, onStatus, onPrice, onHours,
     clearAlerts();
     const errors = alertBox();
     const save = node('button', { type: 'submit', class: 'od-btn od-solid',
-      ...marker(type + '-save') }, type === 'price' ? t('Publicar precio', 'Publish price') :
-      t('Publicar horario', 'Publish hours'));
+      ...marker(type + '-save') }, type === 'price'
+        ? (practice ? t('Guardar precio', 'Save price') : t('Publicar precio', 'Publish price'))
+        : (practice ? t('Guardar horario', 'Save hours') : t('Publicar horario', 'Publish hours')));
     const cancel = action(t('Cancelar', 'Cancel'), null, () => { if (!busy) sheet.close(); },
       marker('cancel'), 'od-light');
     function validate() {
