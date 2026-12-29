@@ -49,6 +49,11 @@ final class DeskSimulation {
             }
             guard var stand=owner else { throw DeskFailure(code:"invalid",en:market.en) }
             if command=="book" { return try shift(input,stamp:stamp) }
+            if command=="trial" {
+                return try .decode(["id":stand.id, "ends":f.string(from:Date().addingTimeInterval(1200)),
+                                    "token":String(repeating:"a",count:40)])
+            }
+            if command=="endTrial" { return try .decode(["ok":true]) }
             if command=="status",let raw=input["status"] as? String,let status=Opening(rawValue:raw) {
                 stand.status=status
                 stand.updatedAt=Date()

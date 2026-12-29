@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreTransferable
 
 // Only the two canonical restaurant URLs can leave this form. The owner
 // edits WhatsApp separately with the rest of the approved listing.
@@ -70,7 +71,7 @@ struct OwnerChannels: View {
         self.english = english
         self.call = call
         self.update = update
-        let links = OwnerLinks(snapshot.channels)
+        let links = OwnerLinks(snapshot.practice ? nil : snapshot.channels)
         _original = State(initialValue: links)
         _form = State(initialValue: links)
         _version = State(initialValue: snapshot.version ?? "")
@@ -78,8 +79,8 @@ struct OwnerChannels: View {
 
     private func t(_ es: String, _ en: String) -> String { english ? en : es }
     private var restaurant: Bool { snapshot.profile?.kind == "food" || snapshot.profile?.kind == "treat" }
-    private var stale: Bool { version.isEmpty || version != snapshot.version }
-    private var dirty: Bool { !form.valid || form.normalized != original }
+    private var stale: Bool { !snapshot.practice && (version.isEmpty || version != snapshot.version) }
+    private var dirty: Bool { !snapshot.practice && (!form.valid || form.normalized != original) }
     private var adding: Bool { form.normalized.adds(to: original) }
     private var canAdd: Bool { restaurant && active(at: now) != nil }
     private var changed: String {
@@ -96,7 +97,7 @@ struct OwnerChannels: View {
     }
 
     private func canSave(at date: Date) -> Bool {
-        guard !working, error == nil, !stale, form.valid, dirty, approval == form,
+        guard !snapshot.practice, !working, error == nil, !stale, form.valid, dirty, approval == form,
               restaurant || form.normalized.empty else { return false }
         return !adding || active(at: date) != nil
     }
@@ -111,8 +112,12 @@ struct OwnerChannels: View {
                           systemImage: "lock.fill")
                         .font(.subheadline.bold()).padding(12)
                         .background(Color.sand, in: RoundedRectangle(cornerRadius: 14))
+                    if restaurant {
+                        OwnerDeliveryPractice(english: english).id(snapshot.profile?.id)
+                    }
+                } else if canAdd || !original.empty || !form.empty {
+                    delivery
                 }
-                if canAdd || !original.empty || !form.empty { delivery }
                 contact
                 if let profile = snapshot.profile { OwnerReplies(profile: profile, english: english) }
             }.padding(18).contentColumn()
@@ -335,7 +340,7 @@ struct OwnerChannels: View {
     // After an uncertain result, fetch the saved listing before retrying.
     // Never silently apply an old form to the new version.
     private func request(_ next: OwnerLinks?) {
-        guard !working, let id = snapshot.profile?.id else { return }
+        guard !snapshot.practice, !working, let id = snapshot.profile?.id else { return }
         var payload: [String: Any] = ["action": "me"]
         if let next {
             guard canSave(at: Date()), next == form.normalized else { return }
@@ -367,6 +372,148 @@ struct OwnerChannels: View {
                 self.error = error.localizedDescription
             }
         }
+    }
+}
+
+// The practice panel takes no profile data or callbacks. A paste is inspected
+// once on this device. Keep only the result, never the raw or cleaned URL.
+private enum OwnerDeliveryCheck: Equatable {
+    case empty
+    case invalid
+    case valid(example: Bool, stripped: Bool)
+
+    static func inspect(_ input: String, uber: Bool, example: Bool = false) -> Self {
+        guard let clean = OrderChannels.clean(input, uber: uber),
+              clean.query == nil, clean.fragment == nil else { return .invalid }
+        return .valid(example: example, stripped: input.contains("?") || input.contains("#"))
+    }
+
+    var accepted: Bool {
+        if case .valid = self { return true }
+        return false
+    }
+}
+
+private struct OwnerDeliveryPractice: View {
+    let english: Bool
+    @State private var expanded = false
+    @State private var uber: OwnerDeliveryCheck = .empty
+    @State private var rappi: OwnerDeliveryCheck = .empty
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private func t(_ es: String, _ en: String) -> String { english ? en : es }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                expanded.toggle()
+                if !expanded { reset() }
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(t("Probar entregas", "Try delivery links")).font(.display(23))
+                        Text("Uber Eats · Rappi").font(.subheadline).foregroundStyle(Color.slate)
+                    }.multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").foregroundStyle(Color.lagoon)
+                }.frame(minHeight: 48).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("channels-practice")
+            .accessibilityValue(Text(expanded ? t("Abierto", "Expanded") : t("Cerrado", "Collapsed")))
+            if expanded {
+                Text(t("Usa ejemplos ficticios o pega el enlace de un restaurante. Este iPhone solo revisa el formato. No abre, guarda ni publica los enlaces.",
+                       "Try fictional examples or paste a restaurant link. This iPhone checks only the format. It won’t open, save or publish links."))
+                    .font(.callout).foregroundStyle(Color.slate)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button { examples() } label: {
+                    LargeAction(label: t("Usar ejemplos", "Try examples"), symbol: "sparkles", tint: .mango)
+                }.buttonStyle(.plain).accessibilityIdentifier("channels-practice-examples")
+                provider(uber: true, result: $uber)
+                Divider()
+                provider(uber: false, result: $rappi)
+                if uber.accepted || rappi.accepted {
+                    Text(t("Así se verían los botones", "Button preview"))
+                        .font(.headline).accessibilityAddTraits(.isHeader)
+                    if uber.accepted { preview(uber: true) }
+                    if rappi.accepted { preview(uber: false) }
+                }
+                if uber != .empty || rappi != .empty {
+                    Button(action: reset) {
+                        Label(t("Reiniciar prueba", "Reset test"), systemImage: "arrow.counterclockwise")
+                            .font(.subheadline.bold()).frame(minHeight: 44)
+                    }.accessibilityIdentifier("channels-practice-reset")
+                }
+            }
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).borderPaper()
+    }
+
+    private func provider(uber: Bool, result: Binding<OwnerDeliveryCheck>) -> some View {
+        let platform = uber ? "Uber Eats" : "Rappi"
+        let key = uber ? "uberEats" : "rappi"
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5)) :
+            AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 6) {
+            layout {
+                Text(verbatim: platform).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    PasteButton(payloadType: String.self) { pasted in
+                        result.wrappedValue = .inspect(pasted.first ?? "", uber: uber)
+                    }
+                    .frame(minHeight: 44)
+                    .accessibilityLabel(t("Pegar enlace de ", "Paste link for ") + platform)
+                    .accessibilityIdentifier("channels-practice-paste-" + key)
+                    if result.wrappedValue != .empty {
+                        Button { result.wrappedValue = .empty } label: {
+                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                                .foregroundStyle(Color.slate)
+                        }
+                        .accessibilityLabel(t("Borrar prueba de ", "Clear test for ") + platform)
+                        .accessibilityIdentifier("channels-practice-clear-" + key)
+                    }
+                }
+            }
+            switch result.wrappedValue {
+            case .empty:
+                EmptyView()
+            case .invalid:
+                let problem = uber ?
+                    t("Pega la página completa de la tienda en ubereats.com.", "Paste the full store link from ubereats.com.") :
+                    t("Pega la página del restaurante en rappi.com.mx.", "Paste the restaurant page from rappi.com.mx.")
+                Label(problem, systemImage: "exclamationmark.circle")
+                    .font(.footnote.bold()).foregroundStyle(Color.orangeInk)
+                    .accessibilityIdentifier("channels-practice-invalid-" + key)
+            case .valid(let example, let stripped):
+                let subject = example ? t("Ejemplo válido", "Valid example") : t("Formato válido", "Valid format")
+                let note = stripped ? t(" · Parámetros eliminados", " · Extra parameters removed") : ""
+                Label(subject + note, systemImage: "checkmark.circle.fill")
+                    .font(.footnote.bold()).foregroundStyle(Color.lagoon)
+                    .accessibilityIdentifier("channels-practice-valid-" + key)
+            }
+        }
+    }
+
+    private func preview(uber: Bool) -> some View {
+        let key = uber ? "uberEats" : "rappi"
+        let title = t("Abrir en ", "Open in ") + (uber ? "Uber Eats" : "Rappi")
+        return Label(title, systemImage: "arrow.up.forward.app")
+            .font(.headline).foregroundStyle(Color.lagoon)
+            .padding(9).frame(maxWidth: .infinity, minHeight: 48)
+            .background(Color.lagoon.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+            .accessibilityLabel(t("Vista previa de botón. ", "Button preview. ") + title)
+            .accessibilityIdentifier("channels-practice-preview-" + key)
+    }
+
+    private func examples() {
+        uber = .inspect("https://www.ubereats.com/mx/store/cocina-de-prueba/HolaLocalDemo0001?utm_source=prueba",
+                        uber: true, example: true)
+        rappi = .inspect("https://www.rappi.com.mx/restaurantes/000000000000000-cocina-de-prueba#ejemplo",
+                         uber: false, example: true)
+    }
+
+    private func reset() {
+        uber = .empty
+        rappi = .empty
     }
 }
 

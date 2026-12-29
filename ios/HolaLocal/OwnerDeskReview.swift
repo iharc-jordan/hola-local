@@ -81,6 +81,8 @@ struct OwnerDeskShare: View {
                 OwnerDeskLanguage(previewEnglish: $previewEnglish, english: english)
                 QRPanel(url: config.link(english: previewEnglish, stand: stand))
                     .id(previewEnglish)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("owner-public-qr")
             }.padding(20).contentColumn()
         }
     }
@@ -92,6 +94,8 @@ struct OwnerDeskReview: View {
     let english: Bool
     let practice: Bool
     let active: Bool
+    let allowPrivate: Bool
+    let savePrivate: (SetupProfile) -> Void
     let submit: (SetupProfile) -> Void
 
     @State private var profile: SetupProfile
@@ -100,6 +104,7 @@ struct OwnerDeskReview: View {
     @State private var approved = false
 
     init(profile: SetupProfile, editing: Bool, english: Bool, practice: Bool, active: Bool,
+         allowPrivate: Bool, savePrivate: @escaping (SetupProfile) -> Void,
          submit: @escaping (SetupProfile) -> Void) {
         _profile = State(initialValue: profile)
         _editing = State(initialValue: editing)
@@ -107,6 +112,8 @@ struct OwnerDeskReview: View {
         self.english = english
         self.practice = practice
         self.active = active
+        self.allowPrivate = allowPrivate
+        self.savePrivate = savePrivate
         self.submit = submit
     }
 
@@ -118,8 +125,7 @@ struct OwnerDeskReview: View {
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(active ? t("Revisa tu ficha", "Review your listing") :
-                            t("Reactiva tu ficha", "Restore your listing"))
+                    Text(t("Revisa tu ficha", "Review your listing"))
                         .font(.display(30)).accessibilityAddTraits(.isHeader)
                     Text(t("Comprueba el menú, los precios, el horario y los datos de contacto en ambos idiomas.",
                            "Check your menu, prices, regular hours and contact details in both languages."))
@@ -132,6 +138,11 @@ struct OwnerDeskReview: View {
                     }.accessibilityIdentifier("owner-review-edit")
                     if let issue = profile.problem {
                         Text(issue.message.text(english)).font(.callout.bold()).foregroundStyle(Color.orangeInk)
+                    }
+                    if allowPrivate {
+                        privateCard
+                        Text(t("Reactivar por 30 días", "Restore for 30 days"))
+                            .font(.display(23)).accessibilityAddTraits(.isHeader)
                     }
                     consent
                     Button {
@@ -146,11 +157,33 @@ struct OwnerDeskReview: View {
                 }
                 .padding(18).contentColumn()
             }
+            .onChange(of: allowPrivate) { _, _ in approved = false }
         }
     }
 
+    private var privateCard: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text(t("Mantener oculta", "Keep hidden")).font(.display(23)).accessibilityAddTraits(.isHeader)
+            Text(t("Guarda los cambios en tu cuenta sin reactivar la ficha. Podrás revisarla y reactivarla más adelante.",
+                   "Save changes to your account and keep this listing hidden. You can review and restore it later."))
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            Button {
+                guard allowPrivate, profile.ready else { return }
+                savePrivate(profile.normalized)
+            } label: {
+                LargeAction(label: t("Guardar en privado", "Save privately"), symbol: "lock.fill", tint: .mango)
+            }
+            .buttonStyle(.plain).disabled(!profile.ready).opacity(profile.ready ? 1 : 0.5)
+            .accessibilityIdentifier("owner-save-private")
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).borderPaper(18)
+    }
+
     private var confirmLabel: String {
-        if practice { return t("Guardar prueba", "Save practice listing") }
+        if practice {
+            return active ? t("Guardar y renovar prueba", "Save and renew test") :
+                t("Reactivar prueba", "Restore test listing")
+        }
         return active ? t("Guardar y renovar", "Save and renew") : t("Volver a publicar", "Publish again")
     }
 

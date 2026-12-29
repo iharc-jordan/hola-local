@@ -8,6 +8,7 @@ struct DeskBusiness: Codable, Identifiable {
 }
 struct DeskTicket: Codable, Identifiable {
     let id, login, purpose, version: String
+    let expired: Bool?
     let profile: SetupProfile
     let ends: Date
 }

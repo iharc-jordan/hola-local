@@ -60,9 +60,38 @@ final class DeskTests: XCTestCase {
         tap("owner-book",app)
         tap("sales-open",app)
         tap("sales-open-save",app)
+        tap("sales-sale",app)
         XCTAssertTrue(app.buttons["sales-plus-pastor"].waitForExistence(timeout:8))
         tap("sales-plus-pastor",app)
         XCTAssertTrue(app.buttons["sales-sale-save"].firstMatch.waitForExistence(timeout:8))
+    }
+
+    func testOwnerCanEndAPrivateMenuPreview() {
+        let app=start("es-merchant-owner")
+        tap("owner-trial",app)
+        tap("owner-trial-create",app)
+        let qr=app.images["owner-trial-qr"].firstMatch
+        XCTAssertTrue(qr.waitForExistence(timeout:12))
+        tap("owner-trial-end",app)
+        XCTAssertTrue(app.descendants(matching:.any)["owner-trial-ended"].firstMatch.waitForExistence(timeout:10))
+        XCTAssertFalse(qr.exists)
+    }
+
+    func testDeliveryExamplesCanBeClearedWithoutLeavingPractice() {
+        let app=start("es-merchant-owner")
+        tap("owner-channels",app)
+        tap("channels-practice",app)
+        tap("channels-practice-examples",app)
+        let all=app.descendants(matching:.any)
+        let uber=all["channels-practice-preview-uberEats"].firstMatch
+        let rappi=all["channels-practice-preview-rappi"].firstMatch
+        XCTAssertTrue(uber.waitForExistence(timeout:8))
+        XCTAssertTrue(rappi.waitForExistence(timeout:8))
+        tap("channels-practice-clear-uberEats",app)
+        XCTAssertFalse(uber.exists)
+        XCTAssertTrue(rappi.exists)
+        tap("channels-practice-reset",app)
+        XCTAssertFalse(rappi.exists)
     }
 
     func testActivationAndAccountTools() {

@@ -242,7 +242,8 @@ struct OrganizerDesk: View {
                         place = .pending
                     } label: {
                         row(name: record.profile.name, art: record.profile.art,
-                            subtitle: (record.purpose == "recover" ? t("Recuperación", "Recovery") :
+                            subtitle: record.expired == true ? t("QR vencido · Retomar","QR expired · Resume") :
+                                        (record.purpose == "recover" ? t("Recuperación", "Recovery") :
                                         t("Alta", "New account")) + " · " + t("vence ", "expires ") +
                                         Regional.string(record.ends, en: english, clock: true))
                     }
@@ -460,6 +461,10 @@ struct OrganizerDesk: View {
                 }
                 Text(t("Próxima revisión", "Review due") + " · " + Regional.string(entry.expiresAt, en: english))
                     .font(.footnote).foregroundStyle(Color.slate)
+            } else if practice && active {
+                Text(t("En el teléfono del negocio, abre QR de prueba para ver el menú en otro dispositivo. No aparece en el directorio.",
+                       "On the owner’s phone, open the test QR to try the menu on another device. It stays off the directory."))
+                    .font(.callout)
             } else if !active {
                 Text(t("El menú no aparece en el directorio. El negocio puede revisarlo desde su cuenta.",
                        "The menu is outside the directory. The owner can review it in their account."))
@@ -687,6 +692,7 @@ struct OrganizerDesk: View {
             var body: [String: Any] = ["action": "issue", "profile": try encoded(copy),
                                         "approve": true, "terms": "in-person-v1"]
             if let replacing { body["replace"] = replacing }
+            if board.draft?.profile.id == copy.id, let draftVersion { body["draftVersion"] = draftVersion }
             try await generate(body, id: copy.id, purpose: "create")
         }
     }
@@ -840,6 +846,14 @@ struct OrganizerDesk: View {
     private func checkTicket(_ next: DeskSnapshot, id: String, version: String,
                              purpose: String, copy: SetupProfile) {
         let queue = next.pending ?? []
+        if let dead = queue.first(where: { $0.version == version && $0.expired == true }) {
+            pass = nil
+            pendingVersion = dead.version
+            place = .pending
+            notice = t("El QR venció. Puedes retomar la ficha hasta 48 horas después del primer intento.",
+                       "QR expired. Resume the listing up to 48 hours from issue.")
+            return
+        }
         guard !queue.contains(where: { $0.version == version }),
               next.pending != nil || next.businesses?.contains(where: { $0.id == id }) == true else { return }
         pass = nil

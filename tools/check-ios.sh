@@ -2,6 +2,7 @@
 # Only fictional, offline demo screens can be captured in this job.
 set -euo pipefail
 mkdir -p screenshots
+trap 'echo "iPhone checks stopped at line $LINENO"; exit 1' ERR
 app_id=io.github.iharc-jordan.holalocal
 derived="$RUNNER_TEMP/HolaBuild"
 base=(-project ios/HolaLocal.xcodeproj -scheme HolaLocal -derivedDataPath "$derived")
@@ -22,9 +23,11 @@ print((found or pool[0])['udid'])
 PY
 )
 xcrun simctl boot "$phone" || xcrun simctl bootstatus "$phone" -b
+echo "Building simulator application on $(date -u)"
 xcodebuild -quiet "${base[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$phone" CODE_SIGNING_ALLOWED=NO build
 app="$derived/Build/Products/Debug-iphonesimulator/HolaLocal.app"
 test -s "$app/art/tacos.png" && test -s "$app/demo.json" && test -s "$app/config.json"
+echo "Debug app built, waiting for simulator $(date -u)"
 xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$app"
 if [[ "$CHECK_LEVEL" == large-type ]]; then
@@ -51,8 +54,10 @@ for scene in es-home en-planner en-detail en-ticket en-counter en-repeat es-save
 done
 if [[ "$CHECK_LEVEL" == full ]]; then
   xcrun simctl terminate "$phone" "$app_id" || true
+  echo "Exercising the interfaces $(date -u)"
   xcodebuild "${base[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage en -testRegion US test >"$RUNNER_TEMP/ui.log" 2>&1 || {
     grep -E "error:|warning:|fatal|[Ff]ailed|Test Case|Testing cancelled" "$RUNNER_TEMP/ui.log" | tail -40 || true
+    grep -B12 -A4 "error:.*DeskTests" "$RUNNER_TEMP/ui.log" | tail -90 || true
     tail -15 "$RUNNER_TEMP/ui.log"
     exit 1
   }
@@ -60,5 +65,6 @@ if [[ "$CHECK_LEVEL" == full ]]; then
 fi
 xcrun simctl shutdown "$phone"
 if [[ "$CHECK_LEVEL" == full || "$CHECK_LEVEL" == large-type ]]; then
+  echo "Checking the release build $(date -u)"
   xcodebuild -quiet "${base[@]}" -configuration Release -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO build
 fi

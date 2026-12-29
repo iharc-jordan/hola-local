@@ -9,12 +9,20 @@ private struct OwnerDeskRoute: Hashable {
         case profile(SetupProfile, editing: Bool)
         case preview(SetupProfile)
         case share(Stand)
+        case trial(Stand)
         case book
         case channels
         case withdraw
     }
     let screen: Screen
     let version: String
+
+    var readsLatest: Bool {
+        switch screen {
+        case .book, .channels, .share: return true
+        default: return false
+        }
+    }
 }
 
 struct OwnerDesk: View {
@@ -25,6 +33,7 @@ struct OwnerDesk: View {
     let account: () -> Void
 
     @EnvironmentObject private var market: MarketStore
+    @Environment(\.scenePhase) private var phase
     @State private var route: OwnerDeskRoute?
     @State private var pending: OwnerDeskShift?
     @State private var working = false
@@ -54,6 +63,10 @@ struct OwnerDesk: View {
         return stand
     }
     private var renewSoon: Bool { deadline.map { $0.timeIntervalSince(now) < 3 * 86400 } ?? false }
+    private var canSavePrivately: Bool {
+        snapshot.state == "expired" || snapshot.state == "withdrawn" ||
+            (snapshot.state == "active" && deadline.map { $0 <= Date() } == true)
+    }
     private var pendingHere: OwnerDeskShift? { pending?.version == version ? pending : nil }
     private var changedMessage: String {
         t("La ficha cambió. Actualízala y revisa los datos antes de continuar.",
@@ -105,6 +118,12 @@ struct OwnerDesk: View {
                 .background(Color.paper.ignoresSafeArea())
                 .tint(.lagoon)
                 .navigationBarTitleDisplayMode(.inline)
+        }
+        .onChange(of: phase) { _, next in
+            // An open QR checks its own listing. Never rebase a form in progress.
+            if next == .active, route == nil, !snapshot.practice, snapshot.state == "active" {
+                Task { await refresh() }
+            }
         }
         .task {
             while !Task.isCancelled {
@@ -196,6 +215,12 @@ struct OwnerDesk: View {
                         .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 48)
                         .background(Color.mango, in: RoundedRectangle(cornerRadius: 16))
                 }.accessibilityIdentifier("owner-qr")
+            } else if let stand, snapshot.practice {
+                Button { open(.trial(stand)) } label: {
+                    Label(t("QR de prueba", "Test QR"), systemImage: "lock.fill")
+                        .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 48)
+                        .background(Color.sand, in: RoundedRectangle(cornerRadius: 16))
+                }.accessibilityIdentifier("owner-trial")
             }
         }.buttonStyle(.plain)
     }
@@ -233,8 +258,8 @@ struct OwnerDesk: View {
         return VStack(alignment: .leading, spacing: 11) {
             Text(title).font(.display(23)).accessibilityIdentifier("owner-review-status")
             if inactive {
-                Text(t("Tu ficha está oculta. Revisa los datos para volver a mostrarla durante 30 días.",
-                       "Your listing is hidden. Check the details to show it again for 30 days."))
+                Text(t("Tu ficha está oculta. Puedes guardar cambios en privado o reactivarla por 30 días.",
+                       "Your listing is hidden. Save edits privately or restore it for 30 days."))
                     .font(.callout)
             } else if let date = deadline {
                 Text(t("Revisa antes del ", "Review by ") + Regional.string(date, en: english)
@@ -297,7 +322,7 @@ struct OwnerDesk: View {
     }
 
     @ViewBuilder private func detail(_ destination: OwnerDeskRoute) -> some View {
-        if destination.version != version && destination.screen != .book && destination.screen != .channels {
+        if destination.version != version && !destination.readsLatest {
             Text(changedMessage).padding(20).accessibilityIdentifier("owner-stale")
         } else {
             switch destination.screen {
@@ -328,20 +353,27 @@ struct OwnerDesk: View {
                 }
             case .profile(let profile, let editing):
                 OwnerDeskReview(profile: profile, editing: editing, english: english,
-                                practice: snapshot.practice, active: active != nil) { reviewed in
+                                practice: snapshot.practice, active: active != nil,
+                                allowPrivate: canSavePrivately, savePrivate: { reviewed in
+                    save(reviewed, version: destination.version, privately: true)
+                }) { reviewed in
                     save(reviewed, version: destination.version)
                 }
             case .preview(let profile):
                 OwnerDeskPreview(profile: profile, english: english, stand: active)
             case .share(let stand):
-                TimelineView(.periodic(from: .now, by: 15)) { context in
-                    if !snapshot.practice, snapshot.state == "active", stand.valid(at: context.date),
-                       let end = deadline, end > context.date {
-                        OwnerDeskShare(stand: stand, english: english, config: market.config)
-                    } else {
-                        Text(t("Renueva la ficha antes de compartirla.", "Renew the listing before sharing it."))
-                            .padding(20)
-                    }
+                if !snapshot.practice, stand.id == snapshot.profile?.id {
+                    OwnerDeskPublicQR(standID: stand.id, login: snapshot.login, english: english,
+                                      config: market.config, call: call, update: update)
+                }
+            case .trial(let stand):
+                if snapshot.role == "owner", snapshot.practice, snapshot.state == "active",
+                   snapshot.stand?.id == stand.id, stand.id == snapshot.profile?.id,
+                   let end = deadline {
+                    OwnerDeskTrial(stand: stand, version: destination.version, deadline: end,
+                                   english: english, call: call)
+                } else {
+                    Text(changedMessage).padding(20).accessibilityIdentifier("owner-stale")
                 }
             case .withdraw:
                 withdrawal(destination.version)
@@ -403,15 +435,21 @@ struct OwnerDesk: View {
         send(body, version: shift.version, message: message)
     }
 
-    private func save(_ profile: SetupProfile, version: String) {
+    private func save(_ profile: SetupProfile, version: String, privately: Bool = false) {
         guard profile.ready, profile.id == snapshot.profile?.id,
               let data = try? JSONEncoder().encode(profile),
               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             failure = t("Revisa los datos de la ficha.", "Check the listing details.")
             return
         }
-        send(["action": "save", "terms": "in-person-v1", "approve": true, "profile": dict],
-             version: version, message: t("Ficha actualizada por 30 días.", "Listing updated for 30 days."))
+        if privately {
+            guard canSavePrivately else { failure = changedMessage; return }
+            send(["action": "savePrivate", "profile": dict], version: version,
+                 message: t("Cambios guardados. La ficha sigue oculta.", "Saved privately. Your listing stays hidden."))
+        } else {
+            send(["action": "save", "terms": "in-person-v1", "approve": true, "profile": dict],
+                 version: version, message: t("Ficha actualizada por 30 días.", "Listing updated for 30 days."))
+        }
     }
 
     private func send(_ payload: [String: Any], version expected: String, message: String) {
@@ -427,6 +465,13 @@ struct OwnerDesk: View {
             do {
                 let fresh = try await call(body)
                 let action = payload["action"] as? String
+                if action == "savePrivate" {
+                    guard fresh.state == "withdrawn", fresh.stand == nil, fresh.profile?.id == snapshot.profile?.id,
+                          let next = fresh.version, !next.isEmpty else {
+                        failure = changedMessage
+                        return
+                    }
+                }
                 // Price and hours leave the current menu IDs and stock intact.
                 // Carry an unsent shift across these two known writes only.
                 if (action == "price" || action == "hours"), var shift = pendingHere,
