@@ -6,6 +6,11 @@ struct MarketChecks {
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let data = try Data(contentsOf: root.appendingPathComponent("web/demo.json"))
         let config = try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: root.appendingPathComponent("web/config.json")))
+        precondition(WholePesos.parse(" 75 ") == 75)
+        for invalid in ["100000", "-20", "23.00", "23,2", "20 MXN", "", "0", "+4", "0 9", "12\n3"] {
+            precondition(WholePesos.parse(invalid) == nil)
+        }
+        precondition(config.link(english: true, counter: true).absoluteString.hasSuffix("/?lang=en&counter=1"))
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let samples = try Stand.examples(data, reference: now)
         precondition(samples.count == 4)
@@ -28,6 +33,21 @@ struct MarketChecks {
         precondition(taco.state(at: taco.until!, online: true) == .unknown)
         precondition(!corn.serves(corn.items[2], at: now, online: true))
         precondition(corn.serves(corn.items[2], at: corn.until!, online: true))
+        let oneAM = ISO8601DateFormatter().date(from: "2026-12-30T06:00:00Z")!
+        let overnight = SpecialHours(day:"2026-12-29",mode:"hours",opens:"18:00",closes:"01:00")
+        let closed = SpecialHours(day:"2026-12-30",mode:"closed",opens:nil,closes:nil)
+        precondition(SpecialHours.date(oneAM,offset:1) == "2026-12-31" && SpecialHours.clock(oneAM) == "01:00")
+        precondition(overnight.active(at:oneAM.addingTimeInterval(-1)) && !overnight.active(at:oneAM))
+        var changed = taco
+        changed.specialHours = [overnight,closed]
+        changed.until = nil
+        precondition(changed.state(at:oneAM.addingTimeInterval(-1),online:true) == .unknown)
+        precondition(changed.state(at:oneAM,online:true) == .scheduledClosed)
+        precondition(changed.meals(at:oneAM,online:true).isEmpty)
+        changed.updatedAt = oneAM; changed.until = oneAM.addingTimeInterval(600)
+        precondition(changed.state(at:oneAM,online:true) == .open)
+        precondition(changed.state(at:oneAM.addingTimeInterval(600),online:true) == .scheduledClosed)
+        precondition(changed.schedule(at:oneAM.addingTimeInterval(86400)).isEmpty)
         let cart = Ticket(taco, amounts: ["pastor":2,"jamaica":2], now: now, online: true)
         precondition(cart.total == 200 && cart.count == 4 && cart.ready)
         let order = cart.text(name: taco.name, example: true, service: false, takeaway: true, notes: [])
@@ -57,6 +77,13 @@ struct MarketChecks {
         precondition(live.mapURL(at: now, online: false) == nil)
         precondition(live.messageURL("1+1 & 2",at:now,online:true)?.absoluteString.contains("1%2B1%20%26%202") == true)
         precondition(live.messageURL("anything",at:now,online:false) == nil)
+        raw[0]["id"] = "second"
+        let peer = try Stand.released(JSONSerialization.data(withJSONObject:raw),at:now)[0]
+        let spot = Picks()
+        let tomorrow = now.addingTimeInterval(86400)
+        let a = spot.results(in:[live,peer],at:now,online:true)
+        let b = spot.results(in:[live,peer],at:tomorrow,online:true)
+        precondition(a.count == 2 && b.map(\.id) == a.reversed().map(\.id))
         let expired = try Stand.released(payload, at: now.addingTimeInterval(30 * 86400))
         precondition(expired.isEmpty)
         raw[0]["mapsUrl"] = "https://maps.apple.com.example.org/?q=test"

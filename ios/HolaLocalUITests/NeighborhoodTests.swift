@@ -63,6 +63,38 @@ final class NeighborhoodTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Otra opción cerca"].waitForExistence(timeout: 8))
     }
 
+    func testTomorrowHoursDoNotChangeCurrentAvailability() {
+        let app = launch("en-merchant")
+        tap("Hours", app)
+        tap("apply-schedule", app)
+        tap("preview-stand", app)
+        XCTAssertTrue(app.staticTexts["Tomorrow · Closed"].waitForExistence(timeout: 9))
+        XCTAssertTrue(app.buttons["+1 3 tacos al pastor"].waitForExistence(timeout: 7))
+    }
+
+    func testManualPriceAndPrivateCash() {
+        let app = launch("en-counter")
+        tap("Build an order", app)
+        tap("quick-Taco al pastor", app)
+        let price = app.textFields["unit-price"]
+        XCTAssertTrue(price.waitForExistence(timeout: 6))
+        price.tap()
+        price.typeText("35")
+        if app.toolbars.buttons["Done"].firstMatch.isHittable { app.toolbars.buttons["Done"].firstMatch.tap() }
+        tap("add-custom", app)
+        let cash = app.textFields["cash-on-hand"]
+        XCTAssertTrue(cash.waitForExistence(timeout: 7))
+        cash.tap()
+        cash.typeText("100")
+        if app.toolbars.buttons["Done"].firstMatch.isHittable { app.toolbars.buttons["Done"].firstMatch.tap() }
+        XCTAssertTrue(app.staticTexts["$65 MXN change"].waitForExistence(timeout: 8))
+        tap("manual-card", app)
+        let card = app.descendants(matching: .any).matching(identifier: "order-card").firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        XCTAssertTrue(card.label.contains("Taco al pastor") && card.label.contains("Total estimado $35 MXN"))
+        XCTAssertFalse(card.label.contains("$100") || card.label.contains("$65") || card.label.contains("EJEMPLO"))
+    }
+
     func testVisitorCanUseOfflineCounter() {
         let app = launch("en-welcome")
         tap("plan-dinner", app)

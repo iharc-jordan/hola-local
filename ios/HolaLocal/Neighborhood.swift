@@ -256,7 +256,7 @@ struct BudgetSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var people = 2
     @State private var total = "200"
-    private var limit: Int { Int(total) ?? 0 }
+    private var limit: Int { WholePesos.parse(total) ?? 0 }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -275,12 +275,14 @@ struct BudgetSheet: View {
                         Text("$")
                         TextField("200", text: $total)
                             .keyboardType(.numberPad)
-                            .onChange(of: total) { _, value in
-                                total = String(value.filter { $0.isASCII && $0.isNumber }.prefix(5))
-                            }.accessibilityLabel(m.t("Total en pesos","Total in pesos"))
+                            .accessibilityLabel(m.t("Total en pesos","Total in pesos"))
                         Text("MXN").font(.subheadline.bold()).foregroundStyle(Color.slate)
                     }
                     .font(.title.bold()).padding(16).borderPaper(14)
+                    if limit == 0 {
+                        Text(m.t("Escribe de 1 a 99999 pesos, sin centavos.", "Enter 1 to 99999 whole pesos."))
+                            .font(.footnote).foregroundStyle(Color.orangeInk)
+                    }
                 }
                 HStack(spacing: 10) {
                     ForEach([150, 200, 300], id: \.self) { value in

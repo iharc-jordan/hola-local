@@ -11,12 +11,12 @@ struct Product: Codable, Identifiable, Hashable {
     let id: String
     let name: LocalCopy
     let detail: LocalCopy
-    let price: Int
+    var price: Int
     let meal: Bool
 }
 
 enum Opening: String, Codable, CaseIterable {
-    case open, rain, closed, unknown
+    case open, rain, closed, unknown, scheduledClosed
     case soldOut = "sold_out"
 
     var paused: Bool { self != .open && self != .unknown }
@@ -25,6 +25,7 @@ enum Opening: String, Codable, CaseIterable {
         case .open: return en ? "Open" : "Abierto"
         case .rain: return en ? "Rain break" : "Pausa por lluvia"
         case .closed: return en ? "Closed" : "Cerrado"
+        case .scheduledClosed: return en ? "Scheduled closed" : "Hoy no abre"
         case .soldOut: return en ? "Sold out" : "Se acabó"
         case .unknown: return en ? "Check first" : "Por confirmar"
         }
@@ -34,9 +35,53 @@ enum Opening: String, Codable, CaseIterable {
         case .open: return "checkmark.circle.fill"
         case .rain: return "cloud.rain.fill"
         case .closed: return "moon.fill"
+        case .scheduledClosed: return "calendar.badge.minus"
         case .soldOut: return "minus.circle.fill"
         case .unknown: return "clock"
         }
+    }
+}
+
+struct SpecialHours: Codable, Identifiable, Hashable {
+    let day: String
+    let mode: String
+    let opens, closes: String?
+    var id: String { day }
+    static let zone = TimeZone(identifier: "America/Cancun")!
+    static var calendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = zone
+        return c
+    }
+
+    static func date(_ time: Date, offset: Int = 0) -> String {
+        let local = calendar.date(byAdding: .day, value: offset, to: time) ?? time
+        let d = calendar.dateComponents([.year,.month,.day], from: local)
+        return String(format: "%04d-%02d-%02d", d.year!, d.month!, d.day!)
+    }
+
+    static func clock(_ time: Date) -> String {
+        let d = calendar.dateComponents([.hour,.minute], from: time)
+        return String(format: "%02d:%02d", d.hour!, d.minute!)
+    }
+
+    func active(at now: Date) -> Bool {
+        let current = Self.date(now)
+        let expected = day == current || day == Self.date(now, offset: 1)
+        if mode == "closed" { return expected && opens == nil && closes == nil }
+        let pattern = #"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"#
+        guard mode == "hours", let a = opens, let b = closes, a != b,
+              a.range(of: pattern, options: .regularExpression) != nil,
+              b.range(of: pattern, options: .regularExpression) != nil else { return false }
+        return expected || (day == Self.date(now, offset: -1) && a > b && Self.clock(now) < b)
+    }
+
+    func description(at now: Date, en: Bool) -> String {
+        let today = Self.date(now)
+        let when = day == today ? (en ? "Today" : "Hoy") :
+            (day < today ? (en ? "Since yesterday" : "Desde ayer") : (en ? "Tomorrow" : "Mañana"))
+        guard let opens, let closes else { return when + (en ? " · Closed" : " · Cerrado") }
+        return when + " · " + opens + " – " + closes + (opens > closes ? (en ? " (+1 day)" : " (+1 día)") : "")
     }
 }
 
@@ -51,7 +96,8 @@ struct Stand: Codable, Identifiable, Hashable {
     var until: Date?
     var status: Opening
     var unavailable: [String]
-    let items: [Product]
+    var items: [Product]
+    var specialHours: [SpecialHours]?
 
     var isExample: Bool { id.hasPrefix("demo-") }
     var laundry: Bool { kind == "laundry" }
@@ -61,7 +107,19 @@ struct Stand: Codable, Identifiable, Hashable {
         return day > now.addingTimeInterval(-30 * 86400) && day <= now.addingTimeInterval(60)
     }
 
+    func schedule(at now: Date) -> [SpecialHours] {
+        (specialHours ?? []).filter { $0.active(at: now) }
+    }
+
     func state(at now: Date, online: Bool) -> Opening {
+        let latest = liveStatus(at: now, online: online)
+        guard latest == .unknown, isExample || (online && valid(at: now)),
+              let plan = schedule(at: now).first, plan.day == SpecialHours.date(now), plan.mode == "closed"
+        else { return latest }
+        return .scheduledClosed
+    }
+
+    func liveStatus(at now: Date, online: Bool) -> Opening {
         guard (isExample || (online && valid(at: now))), let stamp = updatedAt,
               let end = until, stamp <= now.addingTimeInterval(60), stamp < end,
               end > now, end.timeIntervalSince(stamp) <= 14401 else { return .unknown }
@@ -79,12 +137,11 @@ struct Stand: Codable, Identifiable, Hashable {
     }
 
     func displayItem(search: String = "", at now: Date, online: Bool) -> Product? {
-        let choices = kind == "food" ? meals(at: now, online: online) :
-            items.filter { serves($0, at: now, online: online) }
+        let choices = kind == "food" ? items.filter { $0.meal } : items
         let matches = choices.filter { item in
             search.terms.contains { (item.name.es + " " + item.name.en).folded.contains($0) }
         }
-        return (matches.isEmpty ? choices : matches).min { $0.price < $1.price }
+        return (matches.isEmpty ? choices : matches).filter { serves($0, at: now, online: online) }.min { $0.price < $1.price }
     }
 
     func matches(_ query: String) -> Bool {
@@ -100,7 +157,7 @@ struct Stand: Codable, Identifiable, Hashable {
               url.scheme == "https", let host = url.host, url.user == nil,
               url.password == nil, url.port == nil else { return nil }
         if ["maps.apple.com", "maps.google.com", "maps.app.goo.gl"].contains(host) { return url }
-        if ["www.google.com", "google.com"].contains(host),
+        if ["www.google.com", "google.com", "www.google.com.mx"].contains(host),
            url.path == "/maps" || url.path.hasPrefix("/maps/") { return url }
         return nil
     }
@@ -152,6 +209,16 @@ struct Stand: Codable, Identifiable, Hashable {
     }
 }
 
+// A pasted negative sign or decimal must never quietly change a peso amount.
+enum WholePesos {
+    static func parse(_ input: String, upTo limit: Int = 99_999) -> Int? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= String(limit).count, text.allSatisfy({ $0.isASCII && $0.isNumber }),
+              let result = Int(text), (1...limit).contains(result) else { return nil }
+        return result
+    }
+}
+
 struct Budget: Equatable {
     var people = 2
     var pesos = 200
@@ -181,13 +248,25 @@ struct Picks: Equatable {
             default: return 2
             }
         }
-        return stands.filter { s in
+        let matches = stands.filter { s in
             guard (s.isExample || s.valid(at: now)), s.matches(query),
                   (kind.isEmpty || kind == s.kind), (!cash || s.payments.contains("cash")),
                   (!openOnly || s.state(at: now, online: online) == .open) else { return false }
             if let budget { return budget.option(at: s, query: query, now: now, online: online) != nil }
             return true
         }.sorted { order($0) < order($1) }
+        guard matches.count > 1, !matches.contains(where: \.isExample) else { return matches }
+        // Rotate real listings once per Playa day within each availability tier.
+        let days = Int(floor((now.timeIntervalSince1970 + Double(SpecialHours.zone.secondsFromGMT(for: now))) / 86400))
+        var rotated = [Stand]()
+        for rank in 0...2 {
+            let group = matches.filter { order($0) == rank }
+            if group.isEmpty { continue }
+            let start = (days % group.count + group.count) % group.count
+            rotated += group.dropFirst(start)
+            rotated += group.prefix(start)
+        }
+        return rotated
     }
 
     func next(to stand: Stand, in stands: [Stand], at now: Date, online: Bool) -> Stand? {
@@ -247,12 +326,13 @@ struct Configuration: Decodable {
     let endpoint: URL
     let publishableKey: String
 
-    func link(english: Bool, stand: Stand? = nil, welcome: Bool = false, owner: Bool = false, demo: Bool = false) -> URL {
+    func link(english: Bool, stand: Stand? = nil, welcome: Bool = false, owner: Bool = false, counter: Bool = false, demo: Bool = false) -> URL {
         var parts = URLComponents(url: site, resolvingAgainstBaseURL: false)!
         var items = [URLQueryItem(name: "lang", value: english ? "en" : "es")]
         if let stand { items.append(.init(name: "stand", value: stand.id)) }
         if demo || stand?.isExample == true { items.append(.init(name: "demo", value: "1")) }
         if welcome { items.append(.init(name: "welcome", value: "1")) }
+        if counter { items.append(.init(name: "counter", value: "1")) }
         if owner { items.append(.init(name: "owner", value: "1")) }
         parts.path = "/"
         parts.queryItems = items

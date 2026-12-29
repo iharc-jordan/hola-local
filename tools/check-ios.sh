@@ -37,7 +37,7 @@ for scene in es-home en-planner en-detail en-ticket en-counter es-saved es-merch
 done
 if [[ "$CHECK_LEVEL" == full ]]; then
   xcrun simctl terminate "$phone" "$app_id" || true
-  xcodebuild "${base[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO test >"$RUNNER_TEMP/ui.log" 2>&1 || {
+  xcodebuild "${base[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage en -testRegion US test >"$RUNNER_TEMP/ui.log" 2>&1 || {
     grep -E "error:|warning:|fatal|[Ff]ailed|Test Case|Testing cancelled" "$RUNNER_TEMP/ui.log" | tail -40 || true
     tail -15 "$RUNNER_TEMP/ui.log"
     exit 1

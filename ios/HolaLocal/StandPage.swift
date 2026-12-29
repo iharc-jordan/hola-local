@@ -6,6 +6,7 @@ struct StandPage: View {
     @State private var amounts = [String: Int]()
     @State private var showingCard = false
     @State private var quote = [String: Int]()
+    @State private var quotedNames = [String: String]()
     @State private var changed = false
 
     private var stand: Stand? { m.item(standID) }
@@ -53,13 +54,13 @@ struct StandPage: View {
                 }
                 .onChange(of: stand) { _, new in
                     let selection = Ticket(new, amounts: amounts, now: m.now, online: m.online)
-                    if !amounts.isEmpty && (selection.unavailable || selection.lines.contains(where: { quote[$0.id] != $0.price })) {
+                    if !amounts.isEmpty && (selection.unavailable || selection.lines.contains(where: { quote[$0.id] != $0.price || quotedNames[$0.id] != $0.spanish })) {
                         changed = true
                         showingCard = false
                     }
                 }
                 .sheet(isPresented: $showingCard) {
-                    StandTicket(standID: stand.id, amounts: amounts, confirmedPrices: quote)
+                    StandTicket(standID: stand.id, amounts: amounts, confirmedPrices: quote, names: quotedNames)
                         .presentationBackground(Color.paper).presentationDragIndicator(.visible)
                 }
                 .onAppear {
@@ -67,6 +68,7 @@ struct StandPage: View {
                     if ProcessInfo.processInfo.environment["HOLA_SCENE"]?.contains("ticket") == true {
                         amounts = ["pastor": 2, "jamaica": 2]
                         quote = ["pastor": 75, "jamaica": 25]
+                        quotedNames = Dictionary(uniqueKeysWithValues: stand.items.map { ($0.id, $0.name.es) })
                         showingCard = true
                     }
                     #endif
@@ -100,7 +102,9 @@ struct StandPage: View {
         return VStack(alignment: .leading, spacing: 7) {
             Text(stand.name).font(.display(31)).accessibilityAddTraits(.isHeader)
             Text(stand.tagline.text(m.en)).font(.subheadline).foregroundStyle(Color.slate)
-            if state != .unknown {
+            if state == .scheduledClosed {
+                Text(m.t("Horario especial de hoy · Hora de Playa","Today’s special hours · Playa time")).font(.footnote.bold())
+            } else if state != .unknown {
                 let clock = Regional.string(stand.updatedAt, en: m.en, clock: true)
                 Text((stand.isExample ? m.t("Simulación", "Simulated update") : m.t("El negocio actualizó", "Owner update")) + " · " + clock)
                     .font(.footnote.weight(.medium)).foregroundStyle(Color.lagoon)
@@ -128,7 +132,11 @@ struct StandPage: View {
         }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 10) {
             iconRow("mappin.and.ellipse", stand.landmark.text(m.en))
-            iconRow("clock", stand.hours.text(m.en))
+            let schedule = stand.schedule(at: m.now)
+            ForEach(schedule) { special in
+                iconRow("calendar", special.description(at: m.now, en: m.en)).fontWeight(.semibold)
+            }
+            iconRow("clock", (schedule.isEmpty ? "" : m.t("Horario habitual · ","Regular hours · ")) + stand.hours.text(m.en))
             iconRow("wallet.bifold", payment)
             if let url = stand.mapURL(at: m.now, online: m.online) {
                 Link(destination: url) {
@@ -148,16 +156,17 @@ struct StandPage: View {
 
     func reorder(_ stand: Stand, _ saved: SavedOrder) -> some View {
         let cart = Ticket(stand, amounts: saved.amounts, now: m.now, online: m.online)
-        let priceChange = cart.lines.contains { saved.prices[$0.id] != $0.price }
+        let priceChange = cart.lines.contains { saved.prices[$0.id] != $0.price || saved.names?[$0.id] != $0.spanish }
         return VStack(alignment: .leading, spacing: 9) {
             Text(m.t("Tu pedido guardado","Your saved order")).font(.headline)
             if !cart.ready {
                 Text(m.t("Ya no está todo disponible.","Some items are unavailable.")).font(.callout)
             } else {
                 Text(cart.lines.map { "\($0.quantity) × \($0.spanish)" }.joined(separator: " · ")).font(.subheadline)
-                if priceChange { Text(m.t("Cambió el precio. Revisa el nuevo total.","The price changed. Review the new total.")).font(.footnote.bold()) }
+                if priceChange { Text(m.t("Cambió el menú. Revisa los artículos y el total.","The menu changed. Check the items and total.")).font(.footnote.bold()) }
                 Button {
                     quote = Dictionary(uniqueKeysWithValues: cart.lines.map { ($0.id, $0.price) })
+                    quotedNames = Dictionary(uniqueKeysWithValues: cart.lines.map { ($0.id, $0.spanish) })
                     amounts = saved.amounts
                     changed = false
                 } label: {
@@ -177,6 +186,7 @@ struct StandPage: View {
             Button {
                 amounts = [item.id: budget.people]
                 quote = [item.id: item.price]
+                quotedNames = [item.id: item.name.es]
                 changed = false
             } label: {
                 Label(m.t("Elegir esta opción","Use this option"), systemImage: "checkmark.circle")
@@ -230,6 +240,7 @@ struct StandPage: View {
         Binding(get: { amounts[product.id, default: 0] }, set: { value in
             amounts[product.id] = value == 0 ? nil : value
             quote[product.id] = value == 0 ? nil : product.price
+            quotedNames[product.id] = value == 0 ? nil : product.name.es
             if amounts.isEmpty { changed = false }
         })
     }
@@ -239,7 +250,7 @@ struct StandPage: View {
             if changed || !ticket.ready {
                 Text(m.t("Cambió el menú. Vuelve a elegir para confirmar.", "Menu changed. Please choose again."))
                     .font(.subheadline.bold())
-                Button(m.t("Vaciar pedido","Clear order")) { amounts = [:]; quote = [:]; changed = false }
+                Button(m.t("Vaciar pedido","Clear order")) { amounts = [:]; quote = [:]; quotedNames = [:]; changed = false }
                     .frame(minHeight: 44)
             } else {
                 if let budget = picks.budget {
@@ -265,11 +276,12 @@ struct StandTicket: View {
     let standID: String
     let amounts: [String: Int]
     let confirmedPrices: [String: Int]
+    let names: [String: String]
 
     var body: some View {
         if let stand = m.item(standID) {
             let t = Ticket(stand, amounts: amounts, now: m.now, online: m.online)
-            if t.ready && t.lines.allSatisfy({ confirmedPrices[$0.id] == $0.price }) {
+            if t.ready && t.lines.allSatisfy({ confirmedPrices[$0.id] == $0.price && names[$0.id] == $0.spanish }) {
                 ShowTicket(ticket: t, stand: stand, notes: [], amounts: amounts)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
@@ -339,7 +351,10 @@ struct ShowTicket: View {
                             LargeAction(label: m.t("Revisar en WhatsApp","Review in WhatsApp"), symbol: "message")
                         }
                     }
-                    let saved = m.orders[stand.id]?.amounts == amounts && m.orders[stand.id]?.prices == Dictionary(uniqueKeysWithValues: ticket.lines.map { ($0.id,$0.price) })
+                    let previous = m.orders[stand.id]
+                    let saved = previous?.amounts == amounts && ticket.lines.allSatisfy {
+                        previous?.prices[$0.id] == $0.price && previous?.names?[$0.id] == $0.spanish
+                    }
                     Button {
                         if saved { m.forget(stand.id) } else { m.remember(stand,amounts:amounts) }
                     } label: {

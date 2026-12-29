@@ -1,0 +1,46 @@
+name: Archive for internal TestFlight
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Unused numeric Apple build number
+        type: string
+        required: true
+      revision:
+        description: Reviewed full commit SHA
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: hola-local-signing
+  cancel-in-progress: false
+jobs:
+  archive:
+    if: >-
+      github.repository == 'iharc-jordan/hola-local' &&
+      github.actor == 'iharc-jordan' && github.triggering_actor == github.actor &&
+      github.ref == 'refs/heads/main' && inputs.revision == github.sha
+    environment: testflight
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Archive, check the signature and encrypt for the uploader
+        env:
+          BUILD_NUMBER: ${{ inputs.build }}
+          DISTRIBUTION_P12: ${{ secrets.DISTRIBUTION_P12 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          APPSTORE_PROFILE: ${{ secrets.APPSTORE_PROFILE }}
+          TRANSFER_CERTIFICATE: ${{ vars.TRANSFER_CERTIFICATE }}
+        run: bash tools/archive.sh
+      - name: Transfer only the encrypted package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: internal-package
+          path: ${{ runner.temp }}/HolaLocal.p7m
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error

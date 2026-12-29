@@ -31,6 +31,13 @@
           {
             "/": "/",
             "?": {
+              "counter": "1"
+            },
+            "comment": "Use the phrasebook and manual order builder, even without a vendor profile."
+          },
+          {
+            "/": "/",
+            "?": {
               "saved": "1"
             },
             "comment": "Show this device's saved places."

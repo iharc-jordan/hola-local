@@ -9,6 +9,7 @@ struct MerchantSheet: View {
     @State private var sold: Set<String> = []
     @State private var duration = 120
     @State private var updated = false
+    @State private var mode = 0
     private var active: Stand? { m.samples.first { $0.id == selected } ?? m.samples.first }
 
     var body: some View {
@@ -44,26 +45,36 @@ struct MerchantSheet: View {
                     .onChange(of:selected) { _,id in
                         if let example = m.samples.first(where:{ $0.id == id }) { choose(example) }
                     }
-                    states
-                    if state == .open { itemControls(stand) }
-                    Text(m.t("Duración de la actualización","How long to show it")).font(.headline)
-                    Picker(m.t("Duración","Duration"), selection: $duration) {
-                        ForEach([30,60,120,180,240], id:\.self) { value in
-                            Text(value == 30 ? "30 min" : "\(value / 60) h").tag(value)
+                    Picker(m.t("Editar","Edit"), selection: $mode) {
+                        Text(m.t("Ahora","Live")).tag(0)
+                        Text(m.t("Precios","Prices")).tag(1)
+                        Text(m.t("Horarios","Hours")).tag(2)
+                    }.pickerStyle(.segmented).onChange(of: mode) { _,_ in updated = false }
+                    if mode == 0 {
+                        states
+                        if state == .open { itemControls(stand) }
+                        Text(m.t("Duración de la actualización","How long to show it")).font(.headline)
+                        Picker(m.t("Duración","Duration"), selection: $duration) {
+                            ForEach([30,60,120,180,240], id:\.self) { value in
+                                Text(value == 30 ? "30 min" : "\(value / 60) h").tag(value)
+                            }
+                        }.pickerStyle(.segmented)
+                        Text(m.t("Al terminar, la disponibilidad vuelve a quedar por confirmar.",
+                                 "When this expires, availability goes back to unconfirmed."))
+                            .font(.footnote).foregroundStyle(Color.slate)
+                        Button {
+                            m.simulate(id: stand.id, state: state, minutes: duration, sold: sold)
+                            updated = true
+                        } label: {
+                            LargeAction(label: m.t("Aplicar al ejemplo","Update example"),symbol:"checkmark")
                         }
-                    }.pickerStyle(.segmented)
-                    Text(m.t("Al terminar, la disponibilidad vuelve a quedar por confirmar.",
-                             "When this expires, availability goes back to unconfirmed."))
-                        .font(.footnote).foregroundStyle(Color.slate)
-                    Button {
-                        m.simulate(id: stand.id, state: state, minutes: duration, sold: sold)
-                        updated = true
-                    } label: {
-                        LargeAction(label: m.t("Aplicar al ejemplo","Update example"),symbol:"checkmark")
+                        .accessibilityIdentifier("apply-status")
+                    } else {
+                        SampleEditor(stand: stand, mode: mode, updated: $updated)
+                            .id(stand.id + String(mode))
                     }
-                    .accessibilityIdentifier("apply-status")
                     if updated {
-                        StatusBadge(stand: stand)
+                        if mode == 0 { StatusBadge(stand: stand) }
                         Button {
                             m.demoOnly = true
                             m.filter = Picks()
@@ -83,8 +94,8 @@ struct MerchantSheet: View {
 
     func choose(_ stand: Stand) {
         selected = stand.id
-        state = stand.state(at: m.now, online: m.online)
-        if state == .unknown { state = .open; sold.removeAll() }
+        state = stand.liveStatus(at: m.now, online: m.online)
+        if state == .unknown || state == .scheduledClosed { state = .open; sold.removeAll() }
         else { sold = Set(stand.unavailable) }
         updated = false
     }
@@ -227,10 +238,10 @@ struct AboutSheet: View {
                 SheetTop(heading:"Hola Local")
                 Artwork(name:"stand").aspectRatio(1.85,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:22))
                 Text(m.t("Una esquina a la vez","One corner at a time")).font(.display(23))
-                Text(m.t("Los negocios aprueban su menú y actualizan lo que les queda. No cobramos por aparecer. El horario habitual y la disponibilidad de hoy son datos distintos.",
-                         "Owners approve their menus and update what’s left. Listings are free. Regular hours and today’s availability are separate."))
-                Text(m.t("Una actualización dura hasta cuatro horas. La hora es la de Playa. A los 30 días sin revisión, el menú deja de aparecer.",
-                         "Updates last up to four hours, in Playa time. We hide menus after 30 days without review."))
+                Text(m.t("Los negocios aprueban su menú y actualizan lo que les queda. Aparecer es gratis. Entre los negocios con la misma disponibilidad, el primer lugar cambia cada día.",
+                         "Owners approve their menus and update what’s left. Listings are free. Places with the same availability take turns appearing first each day."))
+                Text(m.t("El horario especial es un plan. El aviso en vivo tiene prioridad y dura hasta cuatro horas. La hora es la de Playa. A los 30 días sin revisión, el menú deja de aparecer.",
+                         "Special hours are a plan. Live updates take priority for up to four hours, in Playa time. We hide menus after 30 days without review."))
                 Text(m.t("Privacidad","Privacy")).font(.display(22))
                 Text(m.t("Explora sin cuenta ni ubicación. Guardados, combinaciones y preferencias se quedan en tu iPhone. El borrador manual dura solo mientras la app está abierta. No tramitamos pagos ni enviamos pedidos.",
                          "Browse without an account or location permission. Saved places, combinations and preferences stay on this iPhone. The manual draft is kept in memory. We don’t process payments or send orders."))

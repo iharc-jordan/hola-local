@@ -25,6 +25,7 @@ enum Overlay: Identifiable, Equatable {
 struct SavedOrder: Codable, Equatable {
     var amounts: [String: Int]
     var prices: [String: Int]
+    var names: [String: String]?
 }
 
 @MainActor
@@ -98,7 +99,9 @@ final class MarketStore: ObservableObject {
     func remember(_ stand: Stand, amounts: [String: Int]) {
         let ticket = Ticket(stand, amounts: amounts, now: Date(), online: online)
         guard ticket.ready else { return }
-        orders[stand.id] = SavedOrder(amounts: amounts, prices: Dictionary(uniqueKeysWithValues: ticket.lines.map { ($0.id, $0.price) }))
+        orders[stand.id] = SavedOrder(amounts: amounts,
+            prices: Dictionary(uniqueKeysWithValues: ticket.lines.map { ($0.id, $0.price) }),
+            names: Dictionary(uniqueKeysWithValues: ticket.lines.map { ($0.id, $0.spanish) }))
         persistOrders()
     }
 
@@ -130,6 +133,27 @@ final class MarketStore: ObservableObject {
         samples[i].updatedAt = now
         samples[i].until = now.addingTimeInterval(Double(minutes) * 60)
         samples[i].unavailable = state == .open ? Array(sold) : []
+    }
+
+    func simulatePrice(_ id: String, item: String, value: Int) -> Bool {
+        guard let i = samples.firstIndex(where: { $0.isExample && $0.id == id }),
+              let j = samples[i].items.firstIndex(where: { $0.id == item }),
+              (1...999_999).contains(value) else { return false }
+        samples[i].items[j].price = value
+        return true
+    }
+
+    func simulateHours(_ id: String, day: String, entry: SpecialHours?) -> Bool {
+        now = Date()
+        guard let i = samples.firstIndex(where: { $0.isExample && $0.id == id }),
+              [SpecialHours.date(now),SpecialHours.date(now,offset:1)].contains(day) else { return false }
+        var days = samples[i].schedule(at: now).filter { $0.day != day }
+        if let entry {
+            guard entry.day == day, entry.active(at: now) else { return false }
+            days.append(entry)
+        }
+        samples[i].specialHours = days.sorted { $0.day < $1.day }
+        return true
     }
 
     func go(_ tab: SectionTab) {
@@ -180,7 +204,8 @@ final class MarketStore: ObservableObject {
               let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return }
         func value(_ name: String) -> String? { q.first { $0.name == name }?.value }
         if let lang = value("lang"), ["en", "es"].contains(lang) { en = lang == "en" }
-        if value("owner") == "1" { overlay = .business; return }
+        if value("owner") == "1" { linkWaiting = nil; overlay = .business; return }
+        if value("counter") == "1" { linkWaiting = nil; go(.counter); return }
         if !checked { linkWaiting = url; return }
         go(.nearby)
         filter = Picks()

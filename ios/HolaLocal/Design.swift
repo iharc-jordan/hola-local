@@ -204,7 +204,7 @@ struct StatusBadge: View {
         HStack(spacing: 5) {
             Image(systemName: state.symbol)
             Text(state.label(m.en))
-            if !small && state != .unknown {
+            if !small && state != .unknown && state != .scheduledClosed {
                 Text("· " + m.t("hasta ", "until ") + Regional.string(stand.until, en: m.en, clock: true))
             }
         }
