@@ -1,102 +1,35 @@
-# Operating the Hola Local pilot
+# Operating the private pilot
 
-All businesses share a single feed. **A fresh installation contains zero businesses.** Demo listings belong in the client’s example mode. Never import them into a live feed.
+The hosted pilot is for personal rehearsals with fictional data. No real businesses, customer orders, contact details or financial records belong here. Example stands are packaged with the clients. A fresh anonymous read of `public.stands` should return `[]`, even after a complete rehearsal.
 
-## Deploy and check
+## Prepare an isolated deployment
 
-1. Use an isolated Supabase project on PostgreSQL 15 or newer. As the database operator, apply [the stand schema](migrations/20261229022955_owner_approved_stands.sql), [the owner policy update](migrations/20261229023231_owner_auth_initplan.sql) and [price and schedule updates](migrations/20261229030858_owner_changes.sql) in timestamp order. Skip versions already installed. Keep the Data API enabled for `public`. Leave `hola` out of the exposed schemas and any public replication feeds.
-2. For an isolated test project, run [publication policy tests](tests/policies.sql) and [owner change tests](tests/owner_changes.sql) as `postgres`. Send **one complete file per request** in the SQL Editor. Each test creates temporary identities inside a transaction, impersonates API roles, checks allowed and forbidden operations and rolls back. Use a fresh test project without integrations that react to user creation. A failure aborts the transaction. Run `rollback;` if your SQL console leaves it open.
-3. Run Supabase’s security and performance advisors. `hola.reviews` deliberately has RLS enabled with no client policies. Keep its contents operator-only. A fresh anonymous read of `public.stands` should return `[]`. Test the real login and owner flow separately with a nonproduction account.
-4. Use invitation-only Auth for the pilot. Disable public signups and anonymous sign-ins. The client needs the project URL and a publishable key only. Never use a secret or service-role key in a client, QR, repository or handout.
+1. Use an isolated Supabase project with PostgreSQL 15 or newer. Apply every file in [migrations](migrations/) in timestamp order, skipping installed versions. Keep the Data API enabled for `public`. Do not expose `hola` via the API or public replication. Preserve row level security, the invoker views and the grants in the migrations. Public visibility requires an eligible, current, non-practice card.
+2. Use invitation-only Auth. Disable open registrations and anonymous sign-ins. Set a 12-character password minimum and a single canonical HTTPS origin. The desk assigns an internal identity under a reserved invalid domain. No email address or outbound mail is needed. An Auth identity or profile metadata alone confers no role.
+3. Deploy [market-desk](functions/market-desk/index.ts) with its sibling modules. The runtime supplies `SUPABASE_DB_URL`, `SUPABASE_URL` and default secret and publishable keys, with support for the legacy service-role and anonymous equivalents. Keep privileged keys and database access server-side. Set gateway JWT verification to false for **this function only**. The desk implements separate session checks. Initial login, single-use credentials and private customer previews have their own gates. Never treat the project publishable key as user identity. Do not log request bodies, cookies, response contents or session headers.
+4. Serve [web](../web/) over HTTPS with [the desk handler](../web/api/desk.mjs) at `/api/desk`. Static hosting alone supports only the public pages. The handler requires same-origin POST requests and exchanges an opaque session with the service. It strips the session from JSON, sets a secure HttpOnly host-only cookie and disables caching. A browser sends no privileged Supabase key. Native iOS stores the secret in Keychain and uses the `x-hola-session` header. A standard session expires after 12 hours. Choosing to stay signed in extends it to 30 days.
+5. For another installation replace the origin, endpoint and publishable key in [config.json](../web/config.json). Review host checks in `web/manage.js`, `web/channels.js`, `web/index.html`, `web/vercel.json`, `ios/HolaLocal/OrganizerCodes.swift`, `ios/HolaLocal/OwnerDeskCodes.swift`, entitlements and `tools/archive.sh`. Update the Apple association file, bundle and signing configuration together. Rebuild the offline manifest with `node tools/offline-assets.mjs`. Verify that responses containing private records never enter the cache.
+6. Run the SQL, service and UI checks below. Review the project security and performance advisors. Internal tables with row level security and no client policies are intentionally inaccessible to client roles.
 
-The two views use the caller’s privileges and enforce the publication rules. Private tables use row level security. Only the assigned, signed-in owner can post status, edit an existing price, set an exception to regular hours or withdraw through the API. Owners cannot add menu items or edit public text, location or contact details directly. The assignment lives in the database, so changing profile metadata grants no access. See [Supabase Data API permissions](https://supabase.com/docs/guides/api/securing-your-api) and [row level security](https://supabase.com/docs/guides/database/postgres/row-level-security).
+## Activate one organizer
 
-## Give access in person
+Use an authorized operator on a private workstation. Generate **20 cryptographically random bytes** and encode as 40 lowercase hexadecimal characters. Compute the lowercase SHA-256 hex digest of the UTF-8 string `activate:` followed by those characters. Insert only the digest into `hola.desk_invites` using a parameterized query, a short future expiry in `ends`, and **both** `practice = true` and `personal = true`. Neither flag should be omitted. Keep one personal activation outstanding at most. For isolated, disposable tests use practice with `personal = false`, which assigns a randomized login. Never copy credentials into this repository, a deployment, an issue, analytics, screenshots or a query string.
 
-This pilot uses email and password sign-in on the owner web page. Customer browsing never requires authentication. Keep public signups and anonymous access off. Require a recent login and the current password for password changes. Use a 12-character minimum. Set the Auth site URL to the deployed origin without wildcard redirects.
+Deliver the original code once in a protected local file. The organizer can enter it in the activation screen or open the canonical management URL with the code in the `#activate=` fragment. The organizer chooses their own password and privately saves their username and recovery code. Successful activation consumes the invitation. An unused invitation can be revoked by deleting only its matching digest. Recheck the anonymous listing view after activation. This process is needed once for the organizer, **never per stand**.
 
-For an in-person handoff, verify the operator and their control of the business email address first. The operator can then use **Authentication → Users → Add user → Create new user** with that verified address, a unique random temporary password and a confirmed account. Hand the temporary password to the owner privately, with their permission. The owner replaces it on their own device after the reviewed stand is assigned. Verify the new sign-in without seeing the new password. Retire any unused account and credentials. Treat a requested reset as a fresh identity check. Do not mark an unverified address as confirmed.
+## Hand the stand over in person
 
-If moving to email invitations later, configure and test a dedicated sender and an invitation flow first. [Supabase’s default email service](https://supabase.com/docs/guides/auth/auth-smtp) limits recipients. This pilot has no automated email invitations or self-service recovery link.
+- The signed-in organizer creates a fictional profile in the app or browser. A saved draft can follow them to another device for 48 hours. Review prices, portions, hours, payment types and the landmark together.
+- The private handoff QR contains a random ticket. Give the owner the separate six digits in person. The owner can also enter the ticket manually. The ticket expires in 20 minutes, locks after five wrong PINs and can be replaced by the same organizer. A pending setup remains resumable for 48 hours from issue. Acceptance consumes the ticket. No shared password is needed.
+- The owner confirms the card, chooses their own password and keeps their own recovery code. Assistance is off by default. Enabling it authorizes the original organizer to initiate a reset that could give access to private records. An organizer must reauthenticate and check identity in person. Disabling assistance invalidates pending assisted codes. A completed assisted reset turns the option off. A reset revokes old sessions.
+- The owner may show a separate **Test QR** to a customer. It grants temporary read access to the practice menu only. Contact, map and delivery fields are removed. The link expires after at most 20 minutes, can be replaced or stopped early and requires an active reviewed card. Anyone holding this link can read it while valid. No order is transmitted.
+- Check freshness every 30 days. Review again to renew. Withdrawal hides the menu. Owners can continue editing privately and operating their register. Edits use revision checks so stale screens need to reload. Sales use request IDs so retrying one submission does not charge the ledger twice. Export before deleting. Deleting a practice owner removes their card, reviews and dependent records. Non-practice review history is retained. Deleting an organizer removes their recovery relationship without deleting independent owners.
 
-## Onboard one consenting business
+## Rehearse and verify
 
-First have the owner review the actual Spanish and English text, portions, prices, public location, pickup rules and contact route on their phone. Check the pin and WhatsApp destination with them. Omit a private address or personal number. Keep the owner’s approval record and reviewer identity in a separate private location. Assign a unique reference, for example `review-0001`. Confirm the owner’s permanent Auth account and copy its UUID from Authentication → Users. Never request their login credentials.
+1. On a **disposable** test project, execute [policies.sql](tests/policies.sql) and [owner_changes.sql](tests/owner_changes.sql) as `postgres`, one whole file at a time. Each impersonates several roles inside a transaction and rolls back. Roll back any failed transaction before retrying. Do not run on a project with real data or user-creation hooks.
+2. Run `node --test tests/*.test.mjs` from the root and the [isolated desk tests](tests/README.md). The latter emulate Auth. Repeat the full exercise with real Auth, independent connections, the deployed HTTP handler and different browser profiles. Verify sign-in across devices, failed PINs, QR replacement, edit conflicts, revocation, an exact shift close, recovery and deletion.
+3. Use the [phone and register exercise](../README.md#try-both-sides). Confirm that the anonymous feed never reveals the practice card, that the organizer cannot read the register, that a customer cannot view private links and that the previous credentials no longer work after reset.
+4. Remove only disposable accounts and invitations. Verify retirement, handoff and session cleanup. Check the deployment origin, cache headers and build against the intended revision. The offline counter and blank menu maker are separate from the online desk.
 
-Prepare one UTF-8 JSON object without a byte order mark outside the repository. Keep it under 64 KiB after JSON serialization. Use **exactly** these fields. The runtime fields `verifiedAt`, `updatedAt`, `until`, `status`, `unavailable` and `specialHours` are server-managed.
-
-| Field | Format |
-|---|---|
-| `id` | Permanent slug of 1–64 lowercase ASCII letters, digits or hyphens. Start with a letter or digit. Reserve `demo-` for examples. |
-| `name` | Public trading name, up to 120 characters. |
-| `kind`, `art` | Choose `food`, `treat` or `laundry`. Choose `tacos`, `corn`, `ice`, `wash` or `stand`. |
-| `tagline`, `landmark`, `hours` | Each is a bilingual object with exactly `es` and `en` nonempty strings up to 360 characters each. Usual hours are descriptive. |
-| `payments` | Nonempty array of distinct values from `cash`, `card`, `transfer`. |
-| `mapsUrl`, `whatsapp` | Both keys are required. Use JSON `null` for an omitted destination. Prefer a full HTTPS link under `maps.apple.com/` or `www.google.com/maps/`. Verify the destination in person. Use 8–15 international digits, no plus or leading zero, for an approved business WhatsApp. |
-| `items` | Array of 1–60 objects. Each has a unique `id` using the slug syntax with underscores also allowed after the first character, bilingual `name` and `detail`, integer `price` of 1–999999 MXN per unit and boolean `meal`. Verify quantity and unit in both languages. |
-
-Use a parameterized database client where possible. For the SQL Editor, encode the JSON locally first, so quotes in business copy cannot change the SQL. Base64 is reversible. Handle it like the original file. This PowerShell expression prints the encoded value.
-
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath '.\reviewed.json').Path))
-```
-
-Replace the placeholders below with the UUID, encoded copy, actual verification and consent times including their UTC offsets, and a unique 3–80 character evidence reference. Use simple letters, digits and hyphens for references. Run as the operator. **Success publishes immediately.**
-
-```sql
-select hola.approve_stand(
-  p_user_id      => '<auth-user-uuid>'::uuid,
-  p_profile      => convert_from(decode('<base64-profile>', 'base64'), 'UTF8')::jsonb,
-  p_verified_at  => '<verified-instant-with-offset>'::timestamptz,
-  p_consented_at => '<consent-instant-with-offset>'::timestamptz,
-  p_reference    => '<unique-review-reference>'
-);
-```
-
-One owner can manage one stand. The call returns its ID. Verify the public view and owner’s identity on a second device. Hand over the stable menu link and an export of the approved copy. To correct or renew a listing, repeat the review with a new reference. Changes to the copy or reactivation after withdrawal require fresh permission. Each approval resets status to `unknown`, clears special hours and replaces any owner price changes with the prices in the reviewed file. Before renewal, export the effective profile below and confirm the latest prices. Re-enter still-needed special hours after approval. Review events are in `hola.reviews`. The underlying evidence stays separate.
-
-## Client contract
-
-Use the `apikey` header with a publishable key. For authenticated calls include `Authorization: Bearer <owner-access-token>`. For POST use `Content-Type: application/json`.
-
-| Request under `/rest/v1/` | Result |
-|---|---|
-| `GET stands?select=*&order=id.asc` | Array of public profiles and the six runtime fields. No owner identifiers, emails or evidence references. |
-| `GET my_stand?select=id` | Authenticated only. One ID object in an array, or `[]` when there is no current assignment. |
-| `POST rpc/set_stand_status` with `{"p_id":"<slug>","p_status":"open","p_minutes":60,"p_unavailable":["<item-id>"]}` | Returns `true`. Status is `open`, `sold_out`, `closed` or `rain`. Duration is 30, 60, 120, 180 or 240 minutes. Use distinct menu IDs for unavailable items only while open, otherwise `[]`. |
-| `POST rpc/set_item_price` with `{"p_id":"<slug>","p_item":"<item-id>","p_expected":49,"p_price":55}` | Returns `true`. Use the displayed price as `p_expected`. The server changes one existing price in whole pesos from 1 to 999999. A mismatch or missing item returns `PT409`. Reload and ask the owner to confirm before retrying. |
-| `POST rpc/set_special_hours` with `{"p_id":"<slug>","p_day":"<YYYY-MM-DD>","p_mode":"hours","p_opens":"18:00","p_closes":"01:00"}` | Returns `true`. Choose today or tomorrow in Playa. For a full-day closure use `closed`. To remove the exception use `clear`. Both require JSON null for the two time fields. |
-| `POST rpc/withdraw_stand` with `{"p_id":"<slug>"}` | Returns `true`. Both views immediately omit the listing. Owner updates are disabled until a new review. |
-
-**A schedule describes a plan.** An owner’s unexpired status takes precedence. The feed contains prices in the original menu order and an ascending `specialHours` array. Its entries have `day`, `mode`, `opens` and `closes`. The array is empty by default. Only today and tomorrow can be edited, using `America/Cancun` and exact 24-hour `HH:mm` times. Equal times are invalid. A closing time earlier than opening means the next morning. Yesterday’s overnight entry remains visible and read-only until the closing minute. Older entries disappear from the feed automatically and are pruned on the next schedule edit or review.
-
-Price and date changes leave verification and live-status timestamps untouched. Check for HTTP errors and re-fetch after changes. Do not cache live responses. Expired status becomes `unknown`, both status timestamps become null and unavailable items clear. The listing disappears 720 hours after verification. A status post never extends that deadline. On expiry, a failed refresh or a missing row, stop showing the previous live claim. Prior printouts and files already shared with others cannot be recalled.
-
-## Export and remove
-
-The operator can export the public copy and effective prices even after expiry or withdrawal. Only the `profile` JSON value goes to the verified owner. This format imports directly into the private worksheet. It omits temporary schedules, live status and approval records.
-
-```sql
-select profile from hola.effective_profiles where id = '<stand-id>';
-```
-
-For permanent removal, verify the owner, offer an export first and substitute their exact ID, Auth UUID and a new private evidence reference. Run this as one statement. It deletes the profile, price rows, special hours and assignment together and records removal. The UUID and slug must both match.
-
-```sql
-do $remove$
-begin
-  with removed as (
-    delete from hola.cards c using hola.owners o
-    where c.id = o.id and c.id = '<stand-id>' and o.user_id = '<auth-user-uuid>'::uuid
-    returning c.id, o.user_id, c.verified_at, c.consented_at, c.state, c.posted_at
-  )
-  insert into hola.reviews(reference,stand_id,action,user_id,verified_at,consented_at,prior_withdrawal)
-  select '<unique-removal-reference>', id, 'removed', user_id, verified_at, consented_at,
-         case when state = 'withdrawn' then posted_at end
-  from removed;
-  if not found then raise exception 'No matching stand and owner'; end if;
-end
-$remove$;
-```
-
-Recheck the public URL and assignment, retire printed links, and revoke sessions before deleting a dedicated Auth user. Removing the assignment prevents a still-valid token from posting. The audit log keeps the reference, slug and dates. Deleting the Auth user nulls its UUID in that log. Follow the agreed retention policy for private records. Never transfer an old slug to an unrelated business.
+For a real pilot, first establish a suitable commercial host, approved privacy and support procedures, owner consent and independently verified contact destinations. Use a separate deployment and real-device checks. Do not convert rehearsal data into public businesses.

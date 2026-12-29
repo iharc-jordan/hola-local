@@ -1,6 +1,7 @@
 // Test-only, single-connection adapter for the postgres.js subset used by createDesk.
 // Nested tagged fragments stay parameterized. Auth joins the same in-memory transaction.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
@@ -86,6 +87,13 @@ export async function memoryDesk(t) {
   assert.deepEqual(await sql`select 1 from auth.users union all select 1 from hola.desk_accounts
     union all select 1 from hola.cards`, [], 'Fixture requires empty tables');
   const handle = createDesk({ sql, authBase: loopback, adminKey: '', publicKey: '', fetcher: identity(sql) });
+  const replies = [];
+  const validator = process.env.HOLA_DESK_CHECK;
+  if (validator) t.after(() => {
+    const child = spawnSync(validator, [], { input: JSON.stringify(replies), encoding: 'utf8' });
+    assert.equal(child.status, 0, child.error?.message || child.stdout + child.stderr);
+    t.diagnostic(child.stdout.trim());
+  });
   async function call(body, actor, expected = 200) {
     const response = await handle(new Request(loopback, {
       method: 'POST', body: JSON.stringify(body),
@@ -94,6 +102,12 @@ export async function memoryDesk(t) {
     const result = await response.json();
     assert.equal(response.status, expected, [body.action, body.op, result.error].filter(Boolean).join(' '));
     assert.match(response.headers.get('cache-control'), /no-store/);
+    if (validator && expected === 200) {
+      // Input comes only from this isolated in-memory instance. No passwords,
+      // tokens or recovery values are needed to validate the response models.
+      const { _session, recovery, token, pin, ...reply } = result;
+      replies.push({ operation: [body.action, body.op].filter(Boolean).join('/'), reply });
+    }
     return result;
   }
   async function organizer(practice) {

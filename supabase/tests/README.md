@@ -3,9 +3,11 @@
 Use Node 24 and npm from the repository root. Install the pinned test dependency once, then run the second command whenever the desk, ledger or migrations change.
 
 ```sh
-npm --prefix supabase/tests install --ignore-scripts --no-audit --no-fund --no-save --no-package-lock @electric-sql/pglite@0.3.16
+npm --prefix supabase/tests ci --ignore-scripts --no-audit --no-fund
 node --test supabase/tests/desk.mjs
 ```
+
+On a Mac with Swift installed, run `bash tools/check-desk.sh` from the repository root after installation. This also pipes successful responses from each disposable database to the iPhone decoder in memory. It checks profile round trips, open register records and reconciliation of seven-day reports. The simulator release checks run this step without Apple credentials.
 
 The tests run offline. Each case starts a fresh in-memory PostgreSQL database, checks for empty tables, applies the repository migrations and creates synthetic accounts. No Supabase project, environment variables, credentials, database server or open ports are required. The tests accept no target arguments and discard their own database on completion.
 

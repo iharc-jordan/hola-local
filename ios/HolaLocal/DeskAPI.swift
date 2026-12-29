@@ -2,61 +2,6 @@ import Foundation
 import Combine
 import Security
 
-struct DeskBusiness: Codable, Identifiable {
-    let id, name, art, state, version: String
-    let expiresAt: Date
-    let allowAssist: Bool?
-}
-struct DeskTicket: Codable, Identifiable {
-    let id, login, purpose, version: String
-    let expired: Bool?
-    let profile: SetupProfile
-    let ends: Date
-}
-struct DeskDraft: Codable {
-    let profile: SetupProfile
-    let version: String
-    let updated: Date
-}
-
-// Private replies are decoded separately from the public stand feed. Only
-// the session goes into Keychain. No password, PIN, handoff, recovery code,
-// transaction history or unreleased listing is ever written to preferences.
-struct DeskSnapshot: Decodable {
-    let login, role: String
-    let practice: Bool
-    let hasSponsor: Bool?
-    let allowAssist: Bool?
-    let pending: [DeskTicket]?
-    let businesses: [DeskBusiness]?
-    let draft: DeskDraft?
-    let token, pin, version, id, purpose, state, recovery: String?
-    let ends, expiresAt, verifiedAt: Date?
-    let profile: SetupProfile?
-    let stand: Stand?
-    let book: SalesBook?
-    let week: SalesWeek?
-    let channels: OrderChannels?
-
-    static func decode(_ raw: [String:Any]) throws -> DeskSnapshot {
-        var json = raw
-        if json["login"] == nil { json["login"] = "" }
-        if json["role"] == nil { json["role"] = "" }
-        if json["practice"] == nil { json["practice"] = false }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .custom { input in
-            let source = try input.singleValueContainer()
-            let value = try source.decode(String.self)
-            let fractional = ISO8601DateFormatter()
-            fractional.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
-            if let date = fractional.date(from:value) { return date }
-            if let date = ISO8601DateFormatter().date(from: value) { return date }
-            throw DecodingError.dataCorruptedError(in: source, debugDescription: "Invalid time")
-        }
-        return try decoder.decode(DeskSnapshot.self, from: JSONSerialization.data(withJSONObject: json))
-    }
-}
-
 struct DeskFailure: LocalizedError {
     let code: String
     let en: Bool

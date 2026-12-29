@@ -1,0 +1,8 @@
+{
+  "name": "hola-local-desk-checks",
+  "version": "1.0.0",
+  "private": true,
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.16"
+  }
+}

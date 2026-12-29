@@ -29,6 +29,10 @@ jobs:
           swiftc ios/HolaLocal/Market.swift ios/HolaLocal/StandSetupProfile.swift ios/HolaLocal/SalesBook.swift ios/Checks/MarketChecks.swift -o "$RUNNER_TEMP/checks"
           "$RUNNER_TEMP/checks"
           node --test tests/*.test.mjs
+      - name: Check the iPhone decoder against isolated database responses
+        run: |
+          npm --prefix supabase/tests ci --ignore-scripts --no-audit --no-fund
+          bash tools/check-desk.sh
       - name: Build and inspect the app
         if: inputs.mode != 'core'
         env:

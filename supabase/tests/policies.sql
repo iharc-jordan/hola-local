@@ -22,11 +22,18 @@ declare
       {"id":"drink","name":{"es":"Agua","en":"Water"},
       "detail":{"es":"Una","en":"One"},"price":10,"meal":false}]}'::jsonb;
   keys text[] := array['id','name','kind','art','tagline','landmark','hours','payments','mapsUrl',
-                        'whatsapp','verifiedAt','status','until','updatedAt','unavailable','items','specialHours'];
+                        'whatsapp','verifiedAt','status','until','updatedAt','unavailable','items','specialHours','channels'];
   doc jsonb;
   mins integer;
   st text;
+  rel regclass;
 begin
+  for rel in select c.oid::regclass from pg_class c join pg_namespace n on n.oid=c.relnamespace
+             where n.nspname='hola' and c.relkind='r' and c.relname like 'desk\_%' loop
+    assert (select relrowsecurity from pg_class where oid=rel), 'Desk requires row-level security';
+    assert not has_table_privilege('anon',rel,'select,insert,update,delete'), 'Guest access to a private desk table';
+    assert not has_table_privilege('authenticated',rel,'select,insert,update,delete'), 'Direct access to a private desk table';
+  end loop;
   insert into auth.users(id,role,aud,is_anonymous,email_confirmed_at) values
     (a,'authenticated','authenticated',false,t),
     (b,'authenticated','authenticated',false,t),
@@ -63,6 +70,7 @@ begin
   set local role anon;
   assert (select count(*) = 2 from public.stands where id like key || '%'), 'Unexpected guest rows';
   select to_jsonb(s) into doc from public.stands s where id = sa;
+  assert doc->'channels'='{"uberEats":null,"rappi":null}'::jsonb, 'Unexpected default delivery settings';
   assert doc ?& keys and doc - keys = '{}'::jsonb, 'Extra or missing public fields';
   assert doc->>'status' = 'unknown' and doc->'until' = 'null'::jsonb and doc->'unavailable' = '[]'::jsonb;
   begin
