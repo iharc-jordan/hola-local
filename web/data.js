@@ -1,5 +1,6 @@
 // Only the Supabase publishable client key is shipped. Access control lives in Postgres.
 import { DURATIONS, STATES } from './logic.js';
+import { validPrice, validSchedule, validSpecialHours } from './special.js';
 
 let setup;
 let session = null; // A reload signs the owner out. No password or refresh token in storage.
@@ -31,7 +32,8 @@ async function request(route, { body = null, token = null, method = body ? 'POST
     });
     if (!response.ok) {
       if (response.status === 401 && token && session?.token === token) session = null;
-      throw Error('Request rejected');
+      // Keep server response bodies out of the UI, including all Auth error details.
+      throw Object.assign(Error('Request rejected'), { status: response.status });
     }
     return response.status === 204 ? true : await response.json();
   } finally { clearTimeout(timer); }
@@ -90,7 +92,8 @@ export async function login(email, password) {
   if (session) await logout();
   const r = await request('/auth/v1/token?grant_type=password', { body: { email, password } });
   if (!r.access_token || !r.expires_in) throw Error('Missing session');
-  session = { token: r.access_token, expires: Date.now() + r.expires_in * 1000 };
+  session = { token: r.access_token, expires: Date.now() + r.expires_in * 1000,
+    userId: r.user?.id, email: r.user?.email || email };
   try {
     const owner = await currentOwner();
     if (!owner) throw Error('No current listing');
@@ -101,12 +104,50 @@ export async function login(email, password) {
   }
 }
 
+async function revoke(token) {
+  if (!token) return;
+  try { await request('/auth/v1/logout?scope=local', { token, method: 'POST' }); }
+  catch { /* Tokens are in memory only and discarded on this device. */ }
+}
+
 export async function logout() {
   const token = activeToken();
   session = null;
-  if (token) {
-    try { await request('/auth/v1/logout?scope=local', { token, method: 'POST' }); }
-    catch { /* Tokens are in memory only and discarded on this device. */ }
+  await revoke(token);
+}
+
+function requireToken() {
+  const token = activeToken();
+  if (!token) throw Object.assign(Error('Sign in required'), { status: 401 });
+  return token;
+}
+
+// The server verifies current_password when that project setting is enabled.
+// Always obtain a fresh password grant as well and bind it to the signed-in identity.
+export const PASSWORD_MIN = 12;
+
+export async function changePassword(current, next) {
+  const token = requireToken();
+  const user = session;
+  if (!user.userId || !user.email || typeof current !== 'string' || !current ||
+      typeof next !== 'string' || Array.from(next).length < PASSWORD_MIN || current === next) {
+    throw Error('Invalid password request');
+  }
+  let fresh;
+  try {
+    const proof = await request('/auth/v1/token?grant_type=password', {
+      body: { email: user.email, password: current }
+    });
+    fresh = proof.access_token;
+    if (!fresh || proof.user?.id !== user.userId || activeToken() !== token) throw Error('Verification failed');
+    const result = await request('/auth/v1/user', { token: fresh, method: 'PUT',
+      body: { current_password: current, password: next } });
+    if (session === user) session = null;
+    await revoke(token);
+    if (result?.id !== user.userId) throw Error('Verification failed');
+  } finally {
+    // Never install the second session. Drop it even after an unsuccessful change.
+    if (fresh !== token) await revoke(fresh);
   }
 }
 
@@ -121,6 +162,38 @@ export async function updateStand(id, {status, minutes, unavailable}) {
   const updated = await currentOwner();
   if (!updated || updated.id !== id) throw Error('Verification failed');
   return updated;
+}
+
+// Price and schedule changes are independent of the live-status timer. Re-read
+// the authenticated view after each write before showing a success message.
+async function editStand(id, rpc, patch, verify) {
+  const token = requireToken();
+  const ok = await request('/rest/v1/rpc/' + rpc, { token, body: { p_id: id, ...patch } });
+  if (ok !== true) throw Error('Update rejected');
+  if (activeToken() !== token) throw Error('Session changed');
+  const updated = await currentOwner();
+  if (activeToken() !== token || !updated || updated.id !== id || !verify(updated)) {
+    throw Error('Verification failed');
+  }
+  return updated;
+}
+
+export async function setItemPrice(id, { item, expected, price }) {
+  if (typeof item !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(item) ||
+      !validPrice(expected) || !validPrice(price) || price === expected) throw Error('Invalid price');
+  return editStand(id, 'set_item_price', { p_item: item, p_expected: expected, p_price: price },
+    stand => stand.items.some(i => i.id === item && i.price === price));
+}
+
+export async function setSpecialHours(id, entry) {
+  if (!validSchedule(entry)) throw Error('Invalid schedule');
+  const { day, mode, opens, closes } = entry;
+  return editStand(id, 'set_special_hours', {
+    p_day: day, p_mode: mode, p_opens: opens, p_closes: closes
+  }, stand => {
+    const saved = validSpecialHours(stand.specialHours).find(e => e.day === day);
+    return mode === 'clear' ? !saved : saved?.mode === mode && saved.opens === opens && saved.closes === closes;
+  });
 }
 
 export async function withdraw(id) {

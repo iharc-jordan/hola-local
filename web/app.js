@@ -1,8 +1,11 @@
-import { localClock, localDate, money, statusOf, findOptions, alternative, tally,
+import { localClock, localDate, money, statusOf, findOptions, alternative, tally, quoteChanges,
   whatsappLink, directionsLink, spanishMessage, simulated, PEOPLE_LIMIT, QUANTITY_LIMIT } from './logic.js';
 import { el, button, iconButton, externalLink, icon, art, title, label, lang, setLanguage, t, local,
   toast, close, dialog, modalVisible, stepper, shareTools, copy, storageRead, storageWrite } from './ui.js';
 import { ownerPage } from './owners.js';
+import { playaDay, validSpecialHours, specialLabel } from './special.js';
+// Load the counter with the page. It remains available if the signal drops at a stand.
+import { counterPage } from './counter.js';
 
 const main = document.querySelector('#main');
 const header = document.querySelector('#header');
@@ -17,19 +20,36 @@ let feed = null;
 let run = 0;
 let lastRefresh = 0;
 let lastPulse = '';
-let changes = readSamples();
+let changes = route.counter ? new Map() : readSamples();
 let favorites = new Set();
 const baskets = new Map();
+const retired = new Set();
+let updates;
+
+// Notify other tabs on this origin after an owner confirms an update. Never post
+// credentials or any part of a customer's selection. Polling still works without this API.
+function listenForListings() {
+  if (updates || !window.BroadcastChannel) return;
+  try {
+    updates = new window.BroadcastChannel('hola-local.public');
+    updates.onmessage = ({ data }) => {
+      if (data?.removed && typeof data.removed === 'string') {
+        forgetStand(data.removed, false);
+      } else if (data?.refresh && !route.demo && !route.owner && !route.counter) reload();
+    };
+  } catch { /* Some private browsers disable cross-tab messaging. */ }
+}
 
 function readSamples() {
   const rows = storageRead('samples').filter(x => Array.isArray(x) && x.length === 2 &&
-    typeof x[0] === 'string' && x[1] && typeof x[1] === 'object');
+    typeof x[0] === 'string' && x[0].startsWith('demo-') && x[1] && typeof x[1] === 'object' && !Array.isArray(x[1]));
   return new Map(rows);
 }
 
 function readRoute() {
   const query = new URLSearchParams(location.search);
   setLanguage(query.get('lang'));
+  if (query.get('counter') === '1') return { counter: true, demo: false };
   return {
     stand: query.get('stand'), owner: query.get('owner') === '1',
     welcome: query.get('welcome') === '1', demo: query.get('demo') === '1',
@@ -41,7 +61,8 @@ function href(to = {}) {
   const url = new URL(location.href);
   url.search = '';
   url.hash = '';
-  if (to.owner) {
+  if (to.counter) url.searchParams.set('counter', '1');
+  else if (to.owner) {
     url.searchParams.set('owner', '1');
     if (to.demo && to.sample) url.searchParams.set('sample', to.sample);
   }
@@ -49,7 +70,7 @@ function href(to = {}) {
   else if (to.welcome) url.searchParams.set('welcome', '1');
   else if (to.saved) url.searchParams.set('saved', '1');
   url.searchParams.set('lang', to.lang || lang);
-  if (to.demo ?? route.demo) url.searchParams.set('demo', '1');
+  if (!to.counter && (to.demo ?? route.demo)) url.searchParams.set('demo', '1');
   return url.href;
 }
 
@@ -63,6 +84,7 @@ function link(to, cls, ...children) {
     if (event.defaultPrevented || event.button !== 0 || event.altKey || event.shiftKey ||
       event.ctrlKey || event.metaKey) return;
     event.preventDefault();
+    if (cls === 'brand') filters = freshFilters();
     navigate(to);
   } }, children);
 }
@@ -71,11 +93,18 @@ function routeChanged() {
   if (modalVisible()) close();
   const previous = route;
   route = readRoute();
+  if (route.counter) {
+    // A feed response from a page the user already left must not replace the editor.
+    run++;
+    render();
+    return;
+  }
+  if (previous.counter) changes = readSamples();
   if (previous.owner !== route.owner ||
       (previous.saved !== route.saved && !route.stand && !previous.stand)) filters = freshFilters();
   // Entering an explicit sample link from an empty live feed keeps the current budget.
   // Leaving sample mode always rechecks the approved feed.
-  if (!feed || (previous.demo !== route.demo && !(route.demo && feed.demo))) {
+  if (!feed || previous.counter || (previous.demo !== route.demo && !(route.demo && feed.demo))) {
     loadPage();
     return;
   }
@@ -87,11 +116,23 @@ function savedKey() { return 'favorites.' + baseKey(feed.demo); }
 function basketKey(stand) { return baseKey(feed.demo) + '.' + stand.id; }
 function getBasket(stand) {
   const key = basketKey(stand);
-  if (!baskets.has(key)) baskets.set(key, new Map());
+  if (!baskets.has(key)) baskets.set(key, { quantities: new Map(), quoted: new Map() });
   return baskets.get(key);
 }
 
+function recordPrice(quoted, item) {
+  quoted.set(item.id, { price: item.price, name: item.name.es });
+}
+
 function install(next) {
+  listenForListings();
+  if (!next.demo && retired.size) next = { ...next, stands: next.stands.filter(s => !retired.has(s.id)) };
+  if (!route.demo && !next.offline) {
+    const available = new Set(next.stands.map(s => baseKey(false) + '.' + s.id));
+    for (const key of baskets.keys()) {
+      if (key.startsWith(baseKey(false) + '.') && !available.has(key)) baskets.delete(key);
+    }
+  }
   const changed = feed?.demo !== next.demo;
   if (changed) filters = freshFilters();
   baseFeed = next;
@@ -104,33 +145,46 @@ function install(next) {
 function commitDemo(id, patch) {
   if (!baseFeed.demo || !route.demo) return;
   if (id === null) changes.clear();
-  else changes.set(id, patch);
+  else if (id.startsWith('demo-') && patch) changes.set(id, { ...changes.get(id), ...patch });
+  if (patch?.withdrawn) baskets.delete(baseKey(true) + '.' + id);
   if (!storageWrite('samples', [...changes])) {
     toast(t('La prueba durará hasta que cierres la página.', 'The preview will last until this page closes.'));
   }
   feed = simulated(baseFeed, changes);
 }
 
-function forgetStand(id) {
-  if (baseFeed.demo) return;
+function forgetStand(id, notify = true) {
+  retired.add(id);
+  if (notify) updates?.postMessage({ removed: id });
+  if (!baseFeed || baseFeed.demo) return;
   baseFeed = { ...baseFeed, stands: baseFeed.stands.filter(s => s.id !== id) };
   feed = baseFeed;
   baskets.delete(baseKey(false) + '.' + id);
   favorites.delete(id);
   storageWrite(savedKey(), [...favorites]);
+  if (!route.owner && !route.counter) {
+    if (modalVisible() && route.stand === id) close();
+    repaintPage();
+  }
+}
+
+function counterLink() {
+  return link({ counter: true }, 'button counter-link', icon('chat', 19),
+    t('Al pedir', 'At the counter'));
 }
 
 async function loadPage() {
   const started = ++run;
   // Remove old controls before switching between public and local-only data.
   header.replaceChildren(brand(), languageChoice());
-  main.replaceChildren(el('p', { role: 'status', class: 'entry lead' },
-    t('Cargando el barrio…', 'Loading the neighborhood…')));
+  main.replaceChildren(el('div', 'entry', el('p', { role: 'status', class: 'lead' },
+    t('Cargando el barrio…', 'Loading the neighborhood…')), counterLink()));
   footer.replaceChildren();
   notice.replaceChildren();
   notice.hidden = true;
   try {
     api ||= await import('./data.js');
+    if (started !== run) return;
     const result = await api.loadFeed(route.demo);
     if (started !== run) return;
     if (route.demo && !result.demo) throw Error('Examples unavailable');
@@ -144,12 +198,12 @@ async function loadPage() {
       el('p', 'muted', t('Revisa la conexión o prueba con los ejemplos.', 'Check your connection or try the examples.')),
       el('div', 'actions', button('button primary', t('Reintentar', 'Retry'), () => location.reload(), 'refresh'),
         link({ demo: true }, 'button quiet', t('Ver ejemplos', 'See examples'))),
-      phrases()));
+      counterLink(), phrases()));
   }
 }
 
 async function reload(announce = false) {
-  if (!feed) return;
+  if (!feed || route.counter) return;
   const request = ++run;
   const prev = JSON.stringify(feed);
   try {
@@ -175,14 +229,7 @@ async function reload(announce = false) {
 }
 
 function brand() {
-  const a = link({}, 'brand', el('img', { src: './art/mark.png', alt: '', width: 42, height: 42 }), 'Hola Local');
-  a.addEventListener('click', event => {
-    if (event.defaultPrevented && feed && !route.stand && !route.owner && !route.saved && !route.welcome) {
-      filters = freshFilters();
-      render(false);
-    }
-  });
-  return a;
+  return link({}, 'brand', el('img', { src: './art/mark.png', alt: '', width: 42, height: 42 }), 'Hola Local');
 }
 
 function languageChoice() {
@@ -208,7 +255,7 @@ function shell() {
     link({ welcome: true }, 'nav-link welcome-nav', icon('moon', 19), t('Primera noche', 'First night')),
     saved, shop, languageChoice()));
   const banners = [];
-  if (feed.demo && (!route.owner || route.demo)) {
+  if (!route.counter && feed.demo && (!route.owner || route.demo)) {
     banners.push(el('div', 'banner',
       el('div', 'container notice-inner',
         icon('info', 17),
@@ -217,7 +264,7 @@ function shell() {
         !route.owner && link({ owner: true, demo: true, sample: route.stand }, 'inline',
           t('Probar como negocio', 'Try as owner'), icon('right', 16)))));
   }
-  if (feed.offline && !route.owner) {
+  if (!route.counter && feed.offline && !route.owner) {
     banners.push(el('div', 'banner offline', el('div', 'container notice-inner',
       icon('info', 17), el('span', '', t('Sin conexión. Confirma precios y horarios antes de salir.',
         'Offline. Check prices and hours before leaving.')),
@@ -229,22 +276,39 @@ function shell() {
   footer.replaceChildren(
     el('div', 'footer-links',
       el('span', 'footer-brand', 'Hola Local · Selvanova'),
+      link({ counter: true }, 'text-button', t('Al pedir', 'At the counter')),
       link({ welcome: true }, 'text-button', t('Primera noche', 'First night')),
       link({ owner: true, demo: false }, 'text-button', t('Mi negocio', 'My business')),
       link({ owner: true, demo: true }, 'text-button', t('Probar con ejemplos', 'Try examples')),
+      button('text-button', t('Cómo funciona', 'How it works'), guideInfo),
       button('text-button', t('Privacidad', 'Privacy'), privacy)));
+}
+
+function guideInfo() {
+  dialog(t('Cómo funciona', 'How it works'), el('div', 'stack',
+    el('p', '', t('Elige cuántas personas van a comer y tu presupuesto total en pesos. Cada opción incluye una comida por persona. Suma las bebidas y revisa el total antes de pedir.',
+      'Choose a group size and a total budget in pesos. Each suggestion includes one meal per person. Add drinks and review the total before ordering.')),
+    el('p', '', t('El negocio decide qué publica. Sus avisos en vivo duran hasta cuatro horas y tienen prioridad sobre el horario. Un horario por sí solo nunca cuenta como confirmación. Ocultamos la ficha a los 30 días sin revisión.',
+      'Owners control their listings. Live updates last up to four hours and take priority over the schedule. Hours alone never confirm opening. Listings disappear after 30 days without review.')),
+    el('p', '', t('Aparecer es gratis. Primero ves los negocios que confirmaron que están abiertos. Entre negocios con la misma disponibilidad rotamos el primer lugar cada día.',
+      'Listings are free. Confirmed open places come first. Places with the same availability take turns appearing first each day.')),
+    el('p', '', t('¿Falta un puesto? Abre Al pedir para armar tu tarjeta en español con los precios del letrero.',
+      'At an unlisted stand? Open At the counter and use the prices on its sign to build a Spanish order card.')),
+    counterLink()));
 }
 
 function privacy() {
   dialog(t('Tus datos', 'Your data'), el('div', 'stack',
     el('p', '', t('Puedes consultar la guía sin cuenta ni ubicación. Los favoritos y las pruebas se guardan en este navegador. La selección se borra al cerrar la página.',
       'Browse without an account or location access. Favorites and practice changes stay in this browser. Your selection clears when the page closes.')),
-    el('p', '', t('Los precios vienen del menú. Antes de pagar, confirma el total con el negocio. No procesamos pedidos ni pagos.',
-      'Prices come from the menu. Confirm the total with the business before paying. We do not process payments or orders.')),
+    el('p', '', t('Los datos que escribes en Al pedir se quedan en esta pestaña. Al compartir el enlace se abre la herramienta sin tu pedido. Confirma los precios con el negocio. No procesamos pedidos ni pagos.',
+      'Entries in At the counter stay in this tab. Sharing its link opens the tool without your order. Confirm prices with the business. We do not process orders or payments.')),
+    el('p', '', t('Vercel aloja la página y Supabase proporciona el menú y el acceso a negocios. Pueden registrar datos técnicos de la solicitud, como la dirección IP. No usamos publicidad ni rastreadores de terceros.',
+      'Vercel hosts the page. Supabase provides the listing feed and owner sign-in. These providers may log technical information such as an IP address. We use no advertising or third-party tracking.')),
     el('p', '', t('Al abrir Mapas o WhatsApp, se aplican sus políticas. WhatsApp recibe el texto como borrador y tú decides si lo envías.',
       'Opening Maps or WhatsApp is subject to their policies. WhatsApp receives a draft and you choose whether to send it.')),
-    el('p', '', t('Los negocios autorizados publican sus avisos a través de Supabase y pueden retirar su ficha desde Mi negocio.',
-      'Approved businesses publish updates through Supabase and can unlist through My business.'))));
+    el('p', '', t('Los negocios autorizados pueden descargar o retirar su ficha desde Mi negocio. Para eliminar favoritos y pruebas en este navegador, borra los datos del sitio. Al cerrar la página se termina el acceso local al panel.',
+      'Approved owners can export or unlist through My business. To remove favorites and practice changes in this browser, clear site data. Closing the page ends local access to the owner panel.'))));
 }
 
 function back(to = {}) {
@@ -262,10 +326,16 @@ function heroLabel() {
 function render(jump = true) {
   shell();
   main.className = 'container';
-  if (route.owner) {
+  if (route.counter) {
+    const heading = t('Al pedir', 'At the counter');
+    pageTitle(heading);
+    main.replaceChildren(el('div', 'bar', back(),
+      shareTools(href({ counter: true }), heading + ' · Hola Local')), counterPage());
+  } else if (route.owner) {
     pageTitle(t('Mi negocio', 'My business'));
     main.replaceChildren(back(), ownerPage({
-      api, feed: baseFeed, sandbox: route.demo, changes, link, commitDemo, reload, forgetStand,
+      api, feed: baseFeed, sandbox: route.demo, changes, link, commitDemo, forgetStand,
+      reload: () => { updates?.postMessage({ refresh: true }); return reload(); },
       sample: route.sample, selectSample: id => {
         route.sample = id;
         history.replaceState({}, '', href(route));
@@ -301,7 +371,8 @@ function unavailablePage() {
     label('Selvanova'), title(t('Ficha no disponible', 'Listing unavailable')),
     el('p', 'lead', t('El enlace ya no está activo o no pudimos verificar los datos. Busca otra opción antes de salir.',
       'This link is inactive or we could not verify the details. Look for another option before heading out.')),
-    link({}, 'button primary', t('Explorar el barrio', 'Explore the neighborhood'), icon('right'))));
+    link({}, 'button primary', t('Explorar el barrio', 'Explore the neighborhood'), icon('right')),
+    counterLink()));
 }
 
 function favoriteButton(stand) {
@@ -317,6 +388,7 @@ function favoriteButton(stand) {
 }
 
 function statusLabel(status) {
+  if (status.scheduled) return t('Hoy no abre', 'Scheduled closed');
   return ({
     open: t('Abierto', 'Open'), unknown: t('Sin confirmar', 'Unconfirmed'),
     closed: t('Cerrado', 'Closed'), rain: t('Pausa por lluvia', 'Rain break'),
@@ -367,10 +439,11 @@ function homePage() {
   const heading = route.saved ? title(t('Guardados', 'Saved')) :
     el('h1', 'heading', t('Hoy en ', 'Today in '), el('span', 'swash', 'Selvanova'));
   const intro = el('section', 'hero', el('div', '', heroLabel(), heading),
-    button('button budget-trigger' + (filters.budget ? ' active' : ''), filters.budget
+    el('div', 'finder-actions', counterLink(),
+      button('button budget-trigger' + (filters.budget ? ' active' : ''), filters.budget
       ? t('Para ', 'For ') + filters.budget.people + ' · ' + money(filters.budget.limit)
       : t('¿Qué me alcanza?', 'Set a meal budget'), budgetSheet, 'wallet',
-    { 'data-focus': 'budget' }));
+      { 'data-focus': 'budget' })));
   const query = el('input', { value: filters.query, type: 'search', autocomplete: 'off',
     'aria-label': t('Buscar en el barrio', 'Search neighborhood'), 'data-focus': 'search',
     placeholder: t('Buscar', 'Search'), maxlength: 100 });
@@ -553,7 +626,7 @@ function welcomePage() {
           filters = freshFilters();
           filters.open = true;
           navigate({});
-        }, 'store')),
+        }, 'store'), counterLink()),
         el('div', 'poster welcome-poster', art({ art: 'stand' })),
         el('ol', 'guide-list',
           el('li', '', title(t('Antes de caminar', 'Before you walk'), 'h2'),
@@ -570,6 +643,7 @@ function welcomePage() {
 }
 
 function statusDetail(status) {
+  if (status.scheduled) return t('Horario especial de hoy · Hora de Playa', 'Today’s special hours · Playa time');
   const stamp = feed.demo ? t('Aviso de ejemplo', 'Sample update') :
     t('Aviso del negocio', 'Owner update');
   if (!status.checked) {
@@ -582,7 +656,7 @@ function statusDetail(status) {
 function standPage(stand) {
   pageTitle(stand.name);
   const status = statusOf(stand, feed);
-  const cart = getBasket(stand);
+  const { quantities: cart, quoted } = getBasket(stand);
   const service = stand.kind === 'laundry';
   const url = href({ stand: stand.id, demo: feed.demo });
   const directions = directionsLink(stand, feed);
@@ -590,8 +664,17 @@ function standPage(stand) {
   const wa = whatsappLink(stand, feed, waText);
   const controls = el('div', 'bar', back(),
     shareTools(url, stand.name + t(' en Hola Local', ' on Hola Local')));
+  const now = Date.now(), today = playaDay(now);
+  const exceptions = validSpecialHours(stand.specialHours, now);
+  const extra = exceptions.map(entry => {
+    const day = entry.day < today ? t('Desde ayer', 'Since yesterday')
+      : entry.day === today ? t('Hoy', 'Today') : t('Mañana', 'Tomorrow');
+    return ['clock', day + ' · ' + specialLabel(entry, lang)];
+  });
   const facts = [
-    ['pin', local(stand.landmark)], ['clock', local(stand.hours)], ['wallet', payments(stand)]
+    ['pin', local(stand.landmark)], ...extra,
+    ['clock', (extra.length ? t('Horario habitual · ', 'Regular hours · ') : '') + local(stand.hours)],
+    ['wallet', payments(stand)]
   ];
   const detail = el('section', 'business',
     el('div', 'poster', art(stand), favoriteButton(stand)),
@@ -615,12 +698,14 @@ function standPage(stand) {
     for (const id of [...cart.keys()]) {
       if (status.paused || !stand.items.some(item => item.id === id) || status.unavailable.includes(id)) {
         cart.delete(id);
+        quoted.delete(id);
       }
     }
     toast(t('Se retiraron artículos que ya no están disponibles.',
       'Items no longer available were removed.'));
   }
   function updateMenu(focusId, direction) {
+    const revised = quoteChanges(stand.items, cart, quoted);
     list.replaceChildren(...stand.items.map(item => {
       const unavailable = status.unavailable.includes(item.id);
       const qty = cart.get(item.id) || 0;
@@ -630,13 +715,18 @@ function standPage(stand) {
         el('div', 'item-detail',
           title(local(item.name), 'h3'),
           spanishName && el('strong', { class: 'spanish-name', lang: 'es-MX' }, spanishName),
-          el('p', 'muted', local(item.detail))),
+          el('p', 'muted', local(item.detail)),
+          revised.includes(item) && el('p', 'changed-item',
+            t('Antes', 'Previously') + ' · ' + quoted.get(item.id).name + ' · ' + money(quoted.get(item.id).price))),
         el('div', 'item-cost',
           el('strong', '', money(item.price)),
           unavailable ? el('span', 'out', t('Agotado', 'Sold out')) : !status.paused &&
             stepper(qty, 0, QUANTITY_LIMIT, local(item.name), next => {
-              if (next < 1) cart.delete(item.id);
-              else cart.set(item.id, next);
+              if (next < 1) { cart.delete(item.id); quoted.delete(item.id); }
+              else {
+                if (!cart.has(item.id)) recordPrice(quoted, item);
+                cart.set(item.id, next);
+              }
               updateMenu(item.id, next > qty ? 'plus' : 'minus');
             })));
       return line;
@@ -657,11 +747,12 @@ function standPage(stand) {
     const secondary = diff != null
       ? (diff < 0 ? money(-diff) + t(' de más', ' over budget') : money(diff) + t(' libres', ' left'))
       : t('Estimado', 'Estimate');
-    const review = button('button primary',
+    const review = button('button primary', revised.length ? t('Revisar cambios', 'Review changes') :
       t('Mostrar en español', 'Show in Spanish'), () => counterSheet(stand), 'menu');
     orderBar.append(el('div', 'order-ready',
       el('div', '', el('strong', '', money(totals.total) + ' MXN'),
-        el('small', diff < 0 ? 'caution' : 'muted', secondary)), review));
+        el('small', revised.length || diff < 0 ? 'caution' : 'muted',
+          revised.length ? t('Cambió el menú', 'Menu changed') : secondary)), review));
   }
 
   const offer = el('div', 'meal-callout');
@@ -670,6 +761,7 @@ function standPage(stand) {
       el('span', '', money(deal.total) + ' MXN')),
     button('text-button', t('Usar esta opción', 'Use this option'), () => {
       cart.set(deal.item.id, deal.count);
+      recordPrice(quoted, deal.item);
       updateMenu(deal.item.id, 'plus');
     }, 'plus'));
   const backup = alternative(feed, stand, filters);
@@ -699,11 +791,28 @@ function standPage(stand) {
 
 function counterSheet(stand) {
   const current = statusOf(stand, feed);
-  const basket = getBasket(stand);
+  const { quantities: basket, quoted } = getBasket(stand);
   const cart = tally(stand, current, basket);
   if (!cart.count || cart.lines.length !== basket.size) {
     repaintPage();
     toast(t('Revisa la disponibilidad.', 'Check current availability.'));
+    return;
+  }
+  const revised = quoteChanges(stand.items, basket, quoted);
+  if (revised.length) {
+    dialog(t('Cambió el menú', 'Menu changed'), el('div', 'stack',
+      el('p', 'muted', t('Revisa los cambios por unidad antes de mostrar tu pedido.',
+        'Check these changes per item before showing your order.')),
+      revised.map(item => el('div', 'changed-quote',
+        el('s', '', quoted.get(item.id).name + ' · ' + money(quoted.get(item.id).price)),
+        el('strong', '', item.name.es + ' · ' + money(item.price)))),
+      el('strong', '', t('Nuevo total', 'New total') + ' · ' + money(cart.total) + ' MXN'),
+      button('button primary', t('Aceptar cambios', 'Accept changes'), () => {
+        revised.forEach(item => recordPrice(quoted, item));
+        close();
+        repaintPage();
+      }),
+      button('button quiet', t('Volver al menú', 'Back to menu'), close)));
     return;
   }
   const service = stand.kind === 'laundry';
@@ -741,32 +850,36 @@ function counterSheet(stand) {
 
 function pulse() {
   if (!feed) return '';
-  return JSON.stringify(feed.stands.map(s => [s.id, statusOf(s, feed).state]));
+  const now = Date.now();
+  return JSON.stringify([playaDay(now), feed.stands.map(s => {
+    const status = statusOf(s, feed, now);
+    return [s.id, status.state, status.scheduled, validSpecialHours(s.specialHours, now).length];
+  })]);
 }
 
 function tick() {
-  if (!feed || document.hidden || route.owner) return;
+  if (!feed || document.hidden || route.owner || route.counter) return;
   document.querySelectorAll('[data-clock]').forEach(el => { el.textContent = localClock(Date.now()); });
   if (lastPulse !== pulse()) {
     if (route.stand && modalVisible()) close();
     repaintPage();
   }
-  if (!feed.demo && Date.now() - lastRefresh > 60_000) {
+  if (!route.demo && Date.now() - lastRefresh > 60_000) {
     lastRefresh = Date.now();
     reload();
   }
 }
 
 window.addEventListener('popstate', routeChanged);
-window.addEventListener('online', () => { if (!route.owner) reload(); });
+window.addEventListener('online', () => { if (!route.owner && !route.counter) reload(); });
 window.addEventListener('offline', () => {
-  if (!feed || route.owner) return;
+  if (!feed || route.owner || route.counter) return;
   feed = { ...feed, offline: true };
   if (route.stand && modalVisible()) close();
   repaintPage();
 });
 window.addEventListener('storage', event => {
-  if (!feed || route.owner) return;
+  if (!feed || route.owner || route.counter) return;
   if (event.key === 'hola-local.samples' && feed.demo) {
     changes = readSamples();
     feed = simulated(baseFeed, changes);
@@ -779,4 +892,5 @@ window.addEventListener('storage', event => {
 });
 document.addEventListener('visibilitychange', tick);
 setInterval(tick, 15_000);
-loadPage();
+if (route.counter) render();
+else loadPage();

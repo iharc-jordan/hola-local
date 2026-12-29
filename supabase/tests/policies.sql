@@ -22,7 +22,7 @@ declare
       {"id":"drink","name":{"es":"Agua","en":"Water"},
       "detail":{"es":"Una","en":"One"},"price":10,"meal":false}]}'::jsonb;
   keys text[] := array['id','name','kind','art','tagline','landmark','hours','payments','mapsUrl',
-                        'whatsapp','verifiedAt','status','until','updatedAt','unavailable','items'];
+                        'whatsapp','verifiedAt','status','until','updatedAt','unavailable','items','specialHours'];
   doc jsonb;
   mins integer;
   st text;

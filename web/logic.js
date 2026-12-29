@@ -1,6 +1,9 @@
 // Pricing, status and sharing are deliberately independent of DOM and network state.
+import { applyEdits, validSpecialHours, playaDay } from './special.js';
+
 export const PEOPLE_LIMIT = 12;
 export const QUANTITY_LIMIT = 24;
+export const COUNTER_LINES = 30;
 export const DURATIONS = [30, 60, 120, 180, 240];
 export const STATES = ['open', 'sold_out', 'rain', 'closed'];
 export const ZONE = 'America/Cancun';
@@ -22,12 +25,77 @@ export function money(pesos) {
   return '$' + Number(pesos).toLocaleString('es-MX');
 }
 
+// Parse the complete entry. Dropping punctuation would silently turn 12.50 into 1250.
+export function wholePesos(raw, cash = false) {
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim();
+  if (!(cash ? /^[0-9]{1,8}$/ : /^[0-9]{1,5}$/).test(value)) return null;
+  return Number(value) || null;
+}
+
+export function counterName(raw) {
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim();
+  if (value.length > 180 || Array.from(value).length > 90 ||
+      !/[\p{L}\p{N}]/u.test(value) || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)) return null;
+  return value;
+}
+
+// The draft is a local arithmetic aid. Money handed over and split details never
+// belong on the Spanish card that a customer shows to the person serving them.
+export function counterBill(entries, people = 1, cash = '') {
+  if (!Array.isArray(entries) || entries.length > COUNTER_LINES ||
+      !Number.isInteger(people) || people < 1 || people > PEOPLE_LIMIT) return null;
+  let total = 0;
+  const lines = [];
+  for (const row of entries) {
+    const name = counterName(row?.name);
+    if (!name || !Number.isInteger(row.price) || row.price < 1 || row.price > 99999 ||
+      !Number.isInteger(row.quantity) || row.quantity < 1 || row.quantity > QUANTITY_LIMIT) return null;
+    const subtotal = row.price * row.quantity;
+    lines.push({ name, price: row.price, quantity: row.quantity, subtotal });
+    total += subtotal;
+  }
+  const tendered = wholePesos(cash, true);
+  const change = tendered === null || !lines.length ? null : tendered - total;
+  const remainder = total % people;
+  const share = Math.floor(total / people);
+  return {
+    lines, total, change,
+    split: { low: share, lowCount: people - remainder, high: share + 1, highCount: remainder }
+  };
+}
+
+export function counterReceipt(bill, notes = []) {
+  if (!bill?.lines.length) return '';
+  return [
+    'Hola, ¿me da lo siguiente, por favor?',
+    ...bill.lines.map(line => line.quantity + ' × ' + line.name + ' · ' + money(line.subtotal)),
+    ...notes,
+    'Total estimado ' + money(bill.total) + ' MXN.',
+    '¿Me confirma el total? ¡Gracias!'
+  ].join('\n');
+}
+
+export function quoteChanges(items, quantities, quoted) {
+  return items.filter(item => quantities.has(item.id) && quoted.has(item.id) &&
+    (quoted.get(item.id).price !== item.price || quoted.get(item.id).name !== item.name.es));
+}
+
 export function statusOf(stand, { offline, demo }, now = Date.now()) {
   const until = Date.parse(stand.until);
   const checked = Date.parse(stand.updatedAt);
   if ((offline && !demo) || !STATES.includes(stand.status) ||
       !Number.isFinite(until) || !Number.isFinite(checked) ||
-      checked > now + 60_000 || checked >= until || now >= until) {
+      checked > now + 60_000 || checked >= until || now >= until || until - checked > 14_401_000) {
+    // Plans never infer opening. A current, explicit owner update takes precedence.
+    if (stand.specialHours?.length && (!offline || demo)) {
+      const today = playaDay(now);
+      const exceptions = validSpecialHours(stand.specialHours, now);
+      if (!exceptions.some(e => e.day < today) && exceptions.some(e => e.day === today && e.mode === 'closed')) {
+        return { state: 'closed', scheduled: true, open: false, paused: true, unavailable: [] };
+      }
+    }
     return { state: 'unknown', open: false, paused: false, unavailable: [] };
   }
 
@@ -66,11 +134,11 @@ export function meal(stand, status, people, query = '') {
 
 const rank = status => status.open ? 0 : status.paused ? 2 : 1;
 
-// Keep a stable feed order among ties. Payment and active status are independent.
+// Real vendors with the same status get a turn at the top, once per Playa day.
 export function findOptions(feed, filters = {}, now = Date.now()) {
   const { query = '', kind = 'all', saved = null, cash = false,
     open = false, budget = null } = filters;
-  return feed.stands
+  const rows = feed.stands
     .filter(s => (kind === 'all' || s.kind === kind) && (!saved || saved.has(s.id)) &&
       (!cash || s.payments.includes('cash')) && matches(s, query))
     .map(stand => {
@@ -81,6 +149,13 @@ export function findOptions(feed, filters = {}, now = Date.now()) {
     .filter(row => (!open || row.status.open) &&
       (!budget || (row.deal && row.deal.total <= budget.limit)))
     .sort((a, b) => rank(a.status) - rank(b.status));
+  if (feed.demo || rows.length < 2) return rows;
+  const days = Math.floor(Date.parse(playaDay(now) + "T00:00:00Z") / 86400000);
+  return [0, 1, 2].flatMap(tier => {
+    const same = rows.filter(r => rank(r.status) === tier);
+    const start = same.length ? ((days % same.length) + same.length) % same.length : 0;
+    return same.slice(start).concat(same.slice(0, start));
+  });
 }
 
 export function alternative(feed, stand, filters, now = Date.now()) {
@@ -123,7 +198,7 @@ export function spanishMessage(stand, cart, takeaway = false, demo = false) {
 }
 
 export function whatsappLink(stand, feed, text) {
-  if (feed.demo || feed.offline || !/^[1-9]\d{7,14}$/.test(stand.whatsapp || '') || !text) return null;
+  if (feed.demo || feed.offline || statusOf(stand, feed).paused || !/^[1-9]\d{7,14}$/.test(stand.whatsapp || '') || !text) return null;
   return 'https://wa.me/' + stand.whatsapp + '?text=' + encodeURIComponent(text);
 }
 
@@ -146,9 +221,10 @@ export function simulated(feed, changes) {
     .filter(s => !changes.get(s.id)?.withdrawn)
     .map(s => {
       const change = changes.get(s.id);
-      if (!change || !STATES.includes(change.status) || !Array.isArray(change.unavailable)) return s;
-      return { ...s, status: change.status, until: change.until,
-        updatedAt: change.updatedAt, unavailable: change.unavailable };
+      const edited = applyEdits(s, change);
+      if (!change || !STATES.includes(change.status) || !Array.isArray(change.unavailable)) return edited;
+      return { ...edited, status: change.status, until: change.until,
+        updatedAt: change.updatedAt, unavailable: change.unavailable.filter(id => edited.items.some(i => i.id === id)) };
     });
   return { ...feed, stands };
 }

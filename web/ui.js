@@ -28,6 +28,9 @@ const paths = {
   right: 'M4 12h16m-7-7 7 7-7 7',
   back: 'M20 12H4m7 7-7-7 7-7',
   up: 'M5 19 19 5M6 5h13v13',
+  expand: 'M4 10V4h6m4 16h6v-6M4 4l6 6m4 4 6 6',
+  edit: 'M4 16 16.5 3.5a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5ZM14 6l4 4',
+  bin: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10.5 10v7m3-7v7',
   plus: 'M5 12h14M12 5v14',
   minus: 'M5 12h14',
   close: 'M5 5l14 14M19 5 5 19',
@@ -112,7 +115,10 @@ export function dialog(name, content, className = '') {
   return sheet;
 }
 sheet.addEventListener('close', () => {
-  if (!sheet.open) document.body.classList.remove('with-modal');
+  if (!sheet.open) {
+    document.body.classList.remove('with-modal');
+    sheet.replaceChildren();
+  }
 });
 sheet.addEventListener('click', event => {
   if (event.target !== sheet) return;

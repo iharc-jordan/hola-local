@@ -473,3 +473,184 @@ dialog::backdrop { background: #0c2321a6 }
   body.with-modal > :not(dialog) { display: none }
   dialog[open] { position: static; background: white; max-height: none; width: 100%; box-shadow: none }
 }
+
+/* The counter is a stand-alone, in-memory tool. */
+.finder-actions { display: flex; align-items: center; gap: .7rem; flex-shrink: 0 }
+.counter-link { background: var(--green); color: white }
+.finder-actions .button { font-size: 1rem; min-height: 3.4rem; margin: 0; padding: .9rem 1.28rem }
+.changed-item { font-size: .9rem; font-weight: 660; color: var(--red) }
+.changed-quote { display: grid; gap: .2rem }
+.changed-quote s { color: var(--muted) }
+.counter-tool { padding-top: .55rem }
+.counter-intro { display: flex; align-items: flex-end; gap: 1.4rem; justify-content: space-between; margin-bottom: 2rem }
+.counter-intro h1 { font-size: clamp(2.5rem, 5.2vw, 4rem); margin-bottom: 1rem }
+.counter-intro .lead { max-width: 34rem; color: var(--muted) }
+.counter-tabs { flex: none; display: grid; grid-template-columns: 1fr 1.28fr; background: var(--quiet); border-radius: 50px; padding: .3rem; min-width: min(23rem, 100%) }
+.counter-tab { display: flex; align-items: center; justify-content: center; gap: .5rem; font-size: .98rem; font-weight: 700; padding: .65rem 1rem; min-height: 48px; border-radius: 40px }
+.counter-tab[aria-pressed=true] { background: var(--ink); color: var(--paper) }
+.phrase-hint { display: flex; gap: .55rem; align-items: center; color: var(--green); font-weight: 670; font-size: .95rem; border-top: 1px solid var(--rule); padding-block: 1.4rem }
+.phrase-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 1.3rem }
+.phrase-group { display: grid; border-radius: 1.22rem; background: var(--white); padding: 0 1.17rem; border: 1px solid var(--rule); min-width: 0 }
+.phrase-group h2 { display: flex; gap: .7rem; align-items: center; padding-block: 1.35rem; font-size: 1.46rem; line-height: 1.15 }
+.phrase-group h2 svg, .saying svg, .edit-line svg { color: var(--green) }
+.saying, .edit-line, .manual-math, .receipt-heading, .manual-total, .counter-dock {
+  display: flex; align-items: center; justify-content: space-between; gap: .8rem;
+}
+.saying, .edit-line { text-align: left; min-width: 0; overflow-wrap: anywhere }
+.saying { border-top: 1px solid var(--rule); padding: 1.05rem 0; min-height: 70px; width: 100% }
+.saying strong { display: block; font-size: 1.04rem; line-height: 1.35 }
+.saying .muted { display: block; margin-top: .32rem; font-size: .94rem; line-height: 1.36 }
+.large-phrase { padding: clamp(2rem, 8vh, 5rem) 0; display: grid; gap: 1.4rem }
+.large-phrase p[lang=es-MX] {
+  font: 780 clamp(2.15rem, 9.9vw, 3.2rem)/1.08 var(--display); letter-spacing: -.035em;
+  text-wrap: balance; color: var(--ink);
+}
+.large-phrase .muted { font-size: 1.22rem; line-height: 1.38 }
+.phrase-sheet .actions .button { flex: 1 0 auto }
+
+.composer {
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.1rem 2rem;
+  grid-template-rows: auto 1fr; grid-template-areas: "entry summary" "note summary"; align-items: start;
+}
+.composer .manual-form { grid-area: entry }
+.manual-form, .manual-summary, .split-panel, .cash-panel { display: grid; min-width: 0; gap: .95rem }
+.manual-form { grid-template-columns: minmax(0,1fr) }
+.manual-form .muted { font-size: .96rem; max-width: 36rem }
+.manual-form .entry-name { min-height: 51px }
+.popular { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .48rem }
+.dish-choice { background: var(--white); border: 1px solid var(--rule); border-radius: .95rem; display: grid; align-content: center; gap: .18rem; padding: .72rem .85rem; min-height: 48px; text-align: left }
+.dish-choice span { font-size: .96rem; font-weight: 690; line-height: 1.22 }
+.dish-choice small { font-size: .83rem; line-height: 1.25; color: var(--muted) }
+.dish-choice[aria-pressed=true], .dish-choice[aria-pressed=true] small { color: var(--green) }
+.dish-choice[aria-pressed=true] { border-color: var(--green); background: #e4f4e8; box-shadow: inset 0 0 0 1px var(--green) }
+.line-inputs { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: start }
+.line-inputs .field:last-child { justify-items: center }
+.manual-form .money-input input[type=text], .cash-panel .money-input input[type=text] { padding-block: .65rem; font-size: 1.1rem; font-weight: 680; font-variant-numeric: tabular-nums }
+.cash-panel .money-input input::placeholder { font-weight: 450; font-size: 1rem }
+.manual-form [aria-invalid=true], .cash-panel [aria-invalid=true] { color: var(--red) }
+.manual-form .entry-name[aria-invalid=true], .money-input:has([aria-invalid=true]) { border-color: var(--red) }
+.add-line { background: var(--sun); color: var(--ink); flex-wrap: wrap; padding: .93rem; font-size: 1.01rem }
+.add-line:disabled { background: #eee6cd; color: #625c50; opacity: 1 }
+.add-line svg { flex: none }
+.manual-summary {
+  grid-area: summary; grid-template-columns: minmax(0,1fr); align-content: start;
+  border-radius: 1.28rem; padding: clamp(1.18rem, 2.4vw, 1.85rem);
+  background: var(--white); border: 1px solid var(--rule); gap: .65rem;
+}
+.manual-summary:focus { outline: none }
+.receipt-heading { flex-wrap: wrap; gap: .2rem }
+.receipt-heading h2 { font-size: clamp(1.48rem, 2.6vw, 1.86rem) }
+.receipt-heading .text-button { font-size: .88rem; gap: .34rem }
+.receipt-heading .text-button svg { width: 17px }
+.receipt-empty { display: grid; justify-items: center; gap: 1rem; border-top: 1px dashed var(--rule); padding: 2.4rem .2rem 1.45rem; text-align: center; color: var(--muted); font-size: 1.02rem }
+.receipt-empty svg { color: var(--green) }
+.receipt-empty p { max-width: 21rem }
+.manual-line { padding: .48rem 0 .8rem; border-top: 1px dashed #bdc5b8 }
+.edit-line { width: 100%; min-height: 44px; font-size: 1.06rem; padding-block: .25rem; line-height: 1.3 }
+.manual-math { flex-wrap: wrap; gap: .35rem .6rem }
+.manual-math > span { font-variant-numeric: tabular-nums; font-size: .97rem; color: var(--muted) }
+.manual-math strong { color: var(--ink) }
+.manual-math .stepper { margin-left: auto }
+.manual-total { flex-wrap: wrap; gap: .35rem; padding: 1rem 0 .4rem; border-top: 2px solid var(--ink); font-size: 1.06rem; font-weight: 690 }
+.manual-total strong { font: 780 clamp(1.45rem, 3vw, 1.94rem)/1.16 var(--display); letter-spacing: -.04em; color: var(--green) }
+.manual-summary .show-manual { margin-bottom: .7rem }
+.split-panel, .cash-panel { gap: .6rem; padding-top: 1rem; border-top: 1px solid var(--rule); margin-top: .55rem }
+.split-panel .count-line { flex-wrap: wrap; gap: .5rem }
+.split-result:empty, .change-result:empty { display: none }
+.split-result strong, .change-result:not(.caution) { color: var(--green) }
+.split-result small { margin-top: .22rem }
+.change-result { font-weight: 710; margin-top: .2rem; font-variant-numeric: tabular-nums }
+.order-notes { margin-top: 1rem }
+.order-notes legend { font: 690 1rem var(--body); letter-spacing: normal; padding-bottom: .6rem }
+.order-notes .item-check { min-height: 45px; font-size: .94rem; font-weight: 530 }
+.order-notes .item-check:last-child { border-bottom: 0 }
+.manual-privacy { grid-area: note; display: flex; align-items: flex-start; gap: .6rem; font-size: .9rem; color: var(--muted); margin-bottom: .2rem }
+.manual-privacy svg { margin-top: .1rem }
+.manual-ticket .counter-heading { margin: 0; font-size: clamp(1.45rem, 6vw, 1.9rem); line-height: 1.2 }
+.manual-ticket li { flex-wrap: wrap; font-size: clamp(1.14rem, 4vw, 1.34rem); gap: .25rem .7rem }
+.manual-ticket li span { flex: 1 1 min(8rem,100%); min-width: 0 }
+.manual-ticket li strong { margin-left: auto }
+.ticket-notes { padding: .55rem 0 .85rem; font-size: 1.13rem; line-height: 1.35; font-weight: 620; color: var(--green) }
+.ticket-notes p + p { margin-top: .48rem }
+.counter-dock { display: none }
+@media (hover: hover) {
+  .counter-link:hover, .add-line:not(:disabled):hover { background: var(--ink); color: white }
+  .saying:hover strong, .edit-line:hover strong { color: var(--green); text-decoration: underline; text-underline-offset: .2rem }
+  .dish-choice:not([aria-pressed=true]):hover { border-color: var(--green) }
+}
+@media (max-width: 62rem) {
+  .hero { flex-direction: column; align-items: stretch; gap: 1.55rem }
+  .finder-actions .button { min-height: 50px }
+  .counter-intro { align-items: flex-start; flex-direction: column }
+  .counter-intro .lead { max-width: 44rem }
+  .phrase-groups { grid-template-columns: minmax(0,1fr) minmax(0,1fr) }
+  .composer { gap: 1rem 1.45rem }
+}
+@media (max-width: 50rem) {
+  .counter-intro { margin-bottom: 1.35rem }
+  .counter-tabs { width: 100%; min-width: 0 }
+  .composer { grid-template-columns: minmax(0,1fr); grid-template-areas: "entry" "summary" "note"; grid-template-rows: auto; gap: 1.3rem }
+  .manual-form, .manual-summary { scroll-margin-top: 1rem }
+  .manual-form input, .manual-summary input { scroll-margin-bottom: 6rem }
+  .manual-summary > .show-manual { display: none }
+  .counter-dock {
+    position: fixed; z-index: 3; bottom: 0; left: 0; right: 0; display: flex;
+    padding: .75rem var(--inset) calc(.75rem + env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 22px #122e2b08; border-top: 1px solid var(--rule); background: var(--white);
+  }
+  .counter-dock .jump-bill { text-align: left; font-variant-numeric: tabular-nums; padding-right: .4rem; min-height: 44px }
+  .counter-dock .jump-bill strong { font-size: 1.1rem; color: var(--ink) }
+  .counter-dock small { color: var(--green); font-weight: 660; text-decoration: underline; text-underline-offset: .14em }
+  .counter-dock .show-manual { margin: 0; min-width: min(49vw, 16rem); flex-shrink: 0 }
+  .composer:has(input[type=text]:focus) .counter-dock { display: none }
+  body:has(.counter-dock) #footer { padding-bottom: calc(8rem + env(safe-area-inset-bottom)) }
+  body:has(.counter-dock) #toast { bottom: calc(6.7rem + env(safe-area-inset-bottom)) }
+}
+@media (max-width: 43rem) {
+  .hero { gap: 1.28rem }
+  .finder-actions { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.22fr); gap: .5rem }
+  .finder-actions .button { gap: .35rem; padding: .6rem .48rem; font-size: .92rem; min-height: 48px }
+  .counter-tool { padding-top: .1rem }
+  .counter-intro h1 { font-size: clamp(2rem, 10.6vw, 3.15rem); margin-bottom: .9rem }
+  .counter-intro .lead { font-size: 1rem }
+  .counter-tab { min-height: 44px; padding: .58rem .45rem; gap: .38rem; font-size: .92rem }
+  .counter-tab svg { width: 18px }
+  .phrase-hint { font-size: .87rem; padding-block: 0 1rem; border: 0 }
+  .phrase-groups { grid-template-columns: minmax(0, 1fr); gap: 1.1rem }
+  .phrase-group { padding-inline: 1rem }
+  .phrase-group h2 { font-size: 1.38rem; padding-block: 1.1rem }
+  .saying { padding-block: .92rem; min-height: 58px }
+  .saying strong { font-size: 1rem }
+  .saying .muted { font-size: .91rem }
+  .manual-form { gap: .8rem }
+  .dish-choice { padding: .62rem .68rem; min-height: 47px }
+  .dish-choice span { font-size: .91rem }
+  .dish-choice small { font-size: .8rem }
+  .line-inputs { gap: .7rem }
+  .line-inputs .money-input { gap: .25rem; padding-inline: .67rem }
+  .manual-summary { padding: .95rem }
+  .counter-dock { gap: .4rem }
+  .counter-dock .show-manual { font-size: .92rem; padding-inline: .88rem; min-width: 45vw; max-width: 60vw }
+  .counter-dock .jump-bill strong { font-size: 1.02rem }
+}
+@media (max-width: 25rem) {
+  .finder-actions .button svg, .counter-tab svg, .counter-dock .show-manual svg { display: none }
+  .counter-intro { gap: 1.15rem }
+  .manual-math .stepper { min-width: 6.55rem }
+  .manual-math > span { font-size: .92rem }
+  .counter-dock .show-manual { font-size: .88rem; padding-inline: .71rem }
+  .counter-dock .jump-bill strong { font-size: .98rem }
+  .cash-panel .amounts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .4rem }
+  .line-inputs .field { font-size: .95rem }
+}
+@media (max-width: 21rem) {
+  .finder-actions .button { font-size: .85rem; padding-inline: .33rem }
+  .counter-tab { font-size: .88rem }
+  .line-inputs .money-input span { font-size: .78rem }
+  .counter-dock .show-manual { max-width: 52%; min-width: 0 }
+}
+@media print {
+  .counter-dock, .counter-tabs, .finder-actions, .saying svg { display: none }
+  .phrase-groups { grid-template-columns: 1fr 1fr }
+  .phrase-group { break-inside: avoid }
+}
