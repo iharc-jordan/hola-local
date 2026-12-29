@@ -1,0 +1,62 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {};
+  objectVersion = 77;
+  objects = {
+    B10000000000000000000001 = {
+      isa = PBXProject;
+      attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2600; LastUpgradeCheck = 2600; };
+      buildConfigurationList = B10000000000000000000006;
+      compatibilityVersion = "Xcode 16.0";
+      developmentRegion = es;
+      hasScannedForEncodings = 0;
+      knownRegions = (es, en, Base);
+      mainGroup = B10000000000000000000002;
+      minimizedProjectReferenceProxies = 1;
+      preferredProjectObjectVersion = 77;
+      productRefGroup = B10000000000000000000003;
+      projectDirPath = "";
+      projectRoot = "";
+      targets = (B10000000000000000000005,);
+    };
+    B10000000000000000000002 = {isa = PBXGroup; children = (
+        B10000000000000000000004, B10000000000000000000010, B10000000000000000000011,
+        B10000000000000000000012, B10000000000000000000013, B10000000000000000000014,
+        B10000000000000000000003,
+    ); sourceTree = "<group>"; };
+    B10000000000000000000003 = {isa = PBXGroup; children = (B10000000000000000000008,); name = Products; sourceTree = "<group>"; };
+    B10000000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = HolaLocal; sourceTree = "<group>"; };
+    B10000000000000000000005 = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = B10000000000000000000007;
+      buildPhases = (B10000000000000000000009, B1000000000000000000000A, B1000000000000000000000B,);
+      buildRules = (); dependencies = ();
+      fileSystemSynchronizedGroups = (B10000000000000000000004,);
+      name = HolaLocal;
+      packageProductDependencies = ();
+      productName = HolaLocal;
+      productReference = B10000000000000000000008;
+      productType = "com.apple.product-type.application";
+    };
+    B10000000000000000000006 = { isa = XCConfigurationList; buildConfigurations = (B1000000000000000000000C, B1000000000000000000000D,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    B10000000000000000000007 = { isa = XCConfigurationList; buildConfigurations = (B1000000000000000000000E, B1000000000000000000000F,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    B10000000000000000000008 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HolaLocal.app; sourceTree = BUILT_PRODUCTS_DIR; };
+    B10000000000000000000009 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    B1000000000000000000000A = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    B1000000000000000000000B = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000015, B10000000000000000000016, B10000000000000000000017,); runOnlyForDeploymentPostprocessing = 0; };
+    B1000000000000000000000C = {isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; ENABLE_USER_SCRIPT_SANDBOXING = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; SWIFT_EMIT_LOC_STRINGS = NO; DEBUG_INFORMATION_FORMAT = dwarf; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ONLY_ACTIVE_ARCH = YES; ENABLE_TESTABILITY = YES; }; name = Debug; };
+    B1000000000000000000000D = {isa = XCBuildConfiguration; buildSettings = { ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; ENABLE_USER_SCRIPT_SANDBOXING = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; SWIFT_EMIT_LOC_STRINGS = NO; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; SWIFT_OPTIMIZATION_LEVEL = "-O"; SWIFT_COMPILATION_MODE = wholemodule; VALIDATE_PRODUCT = YES; }; name = Release; };
+    B1000000000000000000000E = {isa = XCBuildConfiguration; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_ENTITLEMENTS = HolaLocal.entitlements; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Info.plist; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = "io.github.iharc-jordan.holalocal"; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO; TARGETED_DEVICE_FAMILY = 1; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks"); }; name = Debug; };
+    B1000000000000000000000F = {isa = XCBuildConfiguration; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_ENTITLEMENTS = HolaLocal.entitlements; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Info.plist; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = "io.github.iharc-jordan.holalocal"; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO; TARGETED_DEVICE_FAMILY = 1; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks"); }; name = Release; };
+    B10000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+    B10000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HolaLocal.entitlements; sourceTree = "<group>"; };
+    B10000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = folder; path = ../web/art; sourceTree = "<group>"; };
+    B10000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../web/demo.json; sourceTree = "<group>"; };
+    B10000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../web/config.json; sourceTree = "<group>"; };
+    B10000000000000000000015 = {isa = PBXBuildFile; fileRef = B10000000000000000000012; };
+    B10000000000000000000016 = {isa = PBXBuildFile; fileRef = B10000000000000000000013; };
+    B10000000000000000000017 = {isa = PBXBuildFile; fileRef = B10000000000000000000014; };
+  };
+  rootObject = B10000000000000000000001;
+}
