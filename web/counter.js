@@ -1,6 +1,7 @@
 import { COUNTER_LINES, PEOPLE_LIMIT, QUANTITY_LIMIT, wholePesos, counterName,
   counterBill, counterReceipt, money, localDate } from './logic.js';
 import { el, t, lang, local, button, icon, iconButton, dialog, close, title, copy, stepper, toast } from './ui.js';
+import { offlineButton } from './offline.js';
 import { ORDER_KEY, ORDER_LIMIT, preferences, orderLabel, readOrders, saveOrder, checkOrder,
   removeOrder, removeUnreadableOrders } from './counter-orders.js';
 
@@ -552,11 +553,12 @@ export function counterPage() {
     view.replaceChildren(build ? composer() : phrasebook());
   }
   switchMode(orderMode);
+  const lead = el('p', 'lead', t('Úsalo en cualquier puesto, aunque no esté en la guía. Funciona sin internet si dejas la página abierta.',
+    'Use this at any stand, even one outside the guide. It works offline while this page stays open.'));
   return el('div', 'counter-tool',
     el('div', 'counter-intro',
       el('div', '', el('h1', 'heading', el('span', 'swash', t('Al pedir', 'At the counter'))),
-        el('p', 'lead', t('Úsalo en cualquier puesto, aunque no esté en la guía. Funciona sin internet si dejas la página abierta.',
-          'Use this at any stand, even one outside the guide. It works offline while this page stays open.'))),
+        lead, offlineButton(lead)),
       el('div', 'counter-controls',
         el('div', { class: 'counter-tabs', role: 'group', 'aria-label': t('Herramientas', 'Tools') },
           phrasesButton, orderButton), saved)),

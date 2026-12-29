@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "lang": "es-MX",
+  "name": "Hola Local – Playa del Carmen",
+  "short_name": "Hola Local",
+  "description": "Arma un pedido en español con los precios del puesto y calcula tu cambio en pesos.",
+  "start_url": "/?counter=1&home=1",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fbf7ee",
+  "theme_color": "#fbf7ee",
+  "icons": [
+    { "src": "/sun-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/art/icon.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}

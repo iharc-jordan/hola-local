@@ -49,7 +49,9 @@ function readSamples() {
 
 function readRoute() {
   const query = new URLSearchParams(location.search);
-  setLanguage(query.get('lang'));
+  const installed = query.get('home') === '1' && query.get('counter') === '1';
+  const fallback = installed && /^en(?:-|$)/i.test(navigator.language) ? 'en' : 'es';
+  setLanguage(query.get('lang') || fallback);
   if (query.get('counter') === '1') return { counter: true, demo: false };
   return {
     stand: query.get('stand'), owner: query.get('owner') === '1',
@@ -196,9 +198,9 @@ async function loadPage() {
     header.replaceChildren(brand(), languageChoice());
     main.replaceChildren(el('div', 'entry narrow',
       title(t('No pudimos cargar el barrio', 'Could not load the neighborhood')),
-      el('p', 'muted', t('Revisa la conexión o prueba con los ejemplos.', 'Check your connection or try the examples.')),
-      el('div', 'actions', button('button primary', t('Reintentar', 'Retry'), () => location.reload(), 'refresh'),
-        link({ demo: true }, 'button quiet', t('Ver ejemplos', 'See examples'))),
+      el('p', 'muted', t('Para revisar negocios y horarios necesitas internet. Mientras tanto, usa Al pedir con los precios del puesto.',
+        'You need internet for listings and hours. You can still use the counter with prices from the sign.')),
+      el('div', 'actions', button('button primary', t('Reintentar', 'Retry'), () => location.reload(), 'refresh')),
       counterLink(), phrases()));
   }
 }
@@ -299,6 +301,8 @@ function privacy() {
       'Browse without an account or location access. Favorites and practice changes stay in this browser. Reloading clears unsaved drafts.')),
     el('p', '', t('Al pedir solo guarda un pedido si tú lo eliges. Quien use este perfil del navegador puede ver la fecha, el título, los artículos, las cantidades, los precios y tus preferencias. No se guardan el efectivo, el reparto ni artículos sin agregar. Borra tus pedidos en Pedidos guardados o elimina los datos del sitio.',
       'The counter saves an order only when you ask. Anyone using this browser profile can see the date, label, items, quantities, prices and requests. Cash, splits and unfinished items stay out of saved orders. Delete saved orders in the counter or clear site data.')),
+    el('p', '', t('Si eliges Guardar sin conexión, este navegador guarda los archivos públicos de Al pedir y del editor sin datos. Puedes quitar esa copia desde Al pedir. Esto no borra tus pedidos guardados.',
+      'If you choose Save offline, this browser keeps public files for the counter and blank editor. Remove that copy from the counter at any time. Your saved orders stay separate.')),
     el('p', '', t('Al compartir el enlace se abre la herramienta sin tu pedido. Confirma los precios en el puesto. No procesamos pedidos ni pagos.',
       'A shared link opens the tool without your order. Confirm prices at the stand. We do not process orders or payments.')),
     el('p', '', t('Vercel aloja la página y Supabase proporciona el menú y el acceso a negocios. Pueden registrar datos técnicos de la solicitud, como la dirección IP. No usamos publicidad ni rastreadores de terceros.',
