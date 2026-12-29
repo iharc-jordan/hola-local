@@ -79,10 +79,10 @@
 .sd-field,.sd-label { font-size: .94rem; font-weight: 680 }
 .sd-input,.sd-desk .sd-search { display: flex; align-items: center; border: 1.5px solid #9db0a5;
   min-height: 52px; background: white; border-radius: .8rem; width: 100%; padding: 0 .85rem; gap: .5rem }
-.sd-input > input { border: 0; outline: 0; width: 100%; min-height: 48px; font-size: 1.15rem; font-weight: 640; background: transparent }
+.sd-input > input { flex: 1 1 0; border: 0; outline: 0; min-height: 48px; font-size: 1.15rem; font-weight: 640; background: transparent }
 .sd-input:focus-within { outline: 3px solid #205bc2; outline-offset: 2px }
 .sd-desk .sd-input > input:focus-visible { outline: none }
-.sd-currency { font-size: .77rem; letter-spacing: .05em; color: var(--sd-muted) }
+.sd-currency { flex: none; white-space: nowrap; font-size: .77rem; letter-spacing: .05em; color: var(--sd-muted) }
 .sd-menu { padding-block: .76rem 0 }
 .sd-desk .sd-search { font-size: 1rem; margin: .5rem 0 }
 .sd-items { margin-top: .45rem }

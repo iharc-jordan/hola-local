@@ -22,6 +22,17 @@ async function scan(source, destination, kind) {
   assert.ok(!destination.page.url().includes('#'));
 }
 
+// A vertically wrapped currency suffix fits the viewport but misreads as "MX" and "N".
+async function currency(input) {
+  const label = input.locator('..').locator('span').filter({ hasText: /^MXN$/ });
+  assert.ok(await label.evaluate(node => {
+    const text = document.createRange();
+    text.selectNodeContents(node);
+    const rects = text.getClientRects(), box = node.parentElement.getBoundingClientRect();
+    return rects.length === 1 && rects[0].left >= box.left && rects[0].right <= box.right;
+  }));
+}
+
 async function device(browser, width, { origin, nonce }, errors) {
   const mobile = width < 700;
   const context = await browser.newContext({ viewport: { width, height: mobile ? 790 : 900 },
@@ -156,6 +167,7 @@ async function fieldTest(t, useWebKit) {
     const item = await first.getAttribute('data-od-price');
     await first.click();
     await laptop.owner('price-input').fill('27');
+    await currency(laptop.owner('price-input'));
     await laptop.owner('price-save').click();
     await laptop.owner('success').waitFor();
     await laptop.privateSession();
@@ -177,11 +189,13 @@ async function fieldTest(t, useWebKit) {
     const sale = phone.sales;
     await phone.owner('sales').click();
     await sale('opening').fill('200');
+    await currency(sale('opening'));
     await sale('open').click();
     await sale('plus-' + item).click();
     await sale('plus-' + item).click();
     await sale('checkout').click();
     await sale('cash').fill('100');
+    await currency(sale('cash'));
     assert.ok((await sale('change').innerText()).includes('46'));
     await sale('sale').click();
     await sale('success').waitFor();
@@ -191,6 +205,7 @@ async function fieldTest(t, useWebKit) {
     stage('Supplies, closing cash, CSV and seven-day report agree');
     await sale('tab-expense').click();
     await sale('expense-amount').fill('18.50');
+    await currency(sale('expense-amount'));
     await sale('category-supplies').click();
     await sale('expense-method-cash').click();
     await sale('expense').click();
@@ -199,6 +214,7 @@ async function fieldTest(t, useWebKit) {
     await sale('counted').waitFor();
     assert.ok((await phone.page.locator('main').innerText()).includes('235.50'));
     await sale('counted').fill('235.50');
+    await currency(sale('counted'));
     await sale('close').click();
     await sale('confirm').click();
     await sale('last-close').click();
