@@ -31,7 +31,7 @@ if [[ "$CHECK_LEVEL" == large-type ]]; then
   xcrun simctl ui "$phone" content_size extra-extra-extra-large
 fi
 swiftc tools/verify-frame.swift -o "$RUNNER_TEMP/verify-frame"
-for scene in es-home en-planner en-detail en-ticket en-counter en-repeat es-saved es-merchant en-welcome; do
+for scene in es-home en-planner en-detail en-ticket en-counter en-repeat es-saved es-merchant en-welcome en-merchant-organizer es-merchant-owner; do
   launch=$(SIMCTL_CHILD_HOLA_SCENE="$scene" xcrun simctl launch --terminate-running-process "$phone" "$app_id")
   pid=$(echo "$launch" | awk '{print $NF}')
   echo "Opened $scene"

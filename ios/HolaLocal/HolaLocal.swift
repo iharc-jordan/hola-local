@@ -194,7 +194,7 @@ final class MarketStore: ObservableObject {
         #if DEBUG
         if ProcessInfo.processInfo.environment["HOLA_SCENE"] != nil { return }
         #endif
-        guard !refreshing && (force || now.timeIntervalSince(refreshTime) > 55) else { return }
+        guard !refreshing && (force || now.timeIntervalSince(refreshTime) > (path.isEmpty ? 55 : 16)) else { return }
         refreshing = true
         defer {
             checked = true
@@ -269,7 +269,7 @@ struct MarketRoot: View {
             Group {
                 switch overlay {
                 case .budget: BudgetSheet()
-                case .business: MerchantSheet()
+                case .business: BusinessPortal()
                 case .helper: AboutSheet()
                 case .welcome: WelcomeSheet()
                 case .missing: MissingView(compact: true)

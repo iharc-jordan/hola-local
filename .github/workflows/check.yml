@@ -26,7 +26,7 @@ jobs:
       - name: Check the shared menu, bilingual search and price logic
         run: |
           xcodebuild -version
-          swiftc ios/HolaLocal/Market.swift ios/Checks/MarketChecks.swift -o "$RUNNER_TEMP/checks"
+          swiftc ios/HolaLocal/Market.swift ios/HolaLocal/StandSetupProfile.swift ios/HolaLocal/SalesBook.swift ios/Checks/MarketChecks.swift -o "$RUNNER_TEMP/checks"
           "$RUNNER_TEMP/checks"
           node --test tests/*.test.mjs
       - name: Build and inspect the app

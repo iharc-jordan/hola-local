@@ -1,0 +1,82 @@
+import XCTest
+
+@MainActor
+final class DeskTests: XCTestCase {
+    private func start(_ scene:String) -> XCUIApplication {
+        continueAfterFailure = false
+        let app=XCUIApplication()
+        app.launchEnvironment["HOLA_SCENE"]=scene
+        app.launchEnvironment["HOLA_FRESH"]="1"
+        app.launch()
+        return app
+    }
+
+    private func tap(_ id:String,_ app:XCUIApplication,file:StaticString=#filePath,line:UInt=#line) {
+        let target=app.buttons[id].firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout:10),"Missing \(id)",file:file,line:line)
+        target.tap()
+    }
+
+    private func enter(_ text:String,_ field:String,_ app:XCUIApplication) {
+        let input=app.textFields[field].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout:8),"Missing \(field)")
+        input.tap()
+        input.typeText(text)
+        if app.buttons["setup-done"].exists { app.buttons["setup-done"].firstMatch.tap() }
+    }
+
+    func testOrganizerConsentAndPrivateHandoff() {
+        let app=start("en-merchant-organizer")
+        tap("organizer-new",app)
+        enter("Test Stand","setup-name",app)
+        tap("setup-next",app)
+        tap("setup-template-pastor",app)
+        enter("25","setup-price-0",app)
+        tap("setup-next",app)
+        enter("At the blue awning","setup-landmark",app)
+        enter("Every night","setup-hours",app)
+        tap("setup-payment-cash",app)
+        tap("setup-review",app)
+        let issue=app.buttons["organizer-issue"].firstMatch
+        XCTAssertTrue(issue.waitForExistence(timeout:8))
+        XCTAssertFalse(issue.isEnabled)
+        let consent=app.switches["organizer-consent"].firstMatch
+        XCTAssertTrue(consent.waitForExistence(timeout:8))
+        consent.coordinate(withNormalizedOffset:CGVector(dx:0.92,dy:0.5)).tap()
+        XCTAssertTrue(issue.isEnabled)
+        tap("organizer-issue",app)
+        XCTAssertTrue(app.images["organizer-owner-qr"].firstMatch.waitForExistence(timeout:12))
+        XCTAssertFalse(app.staticTexts["organizer-pin"].exists)
+        tap("organizer-show-pin",app)
+        XCTAssertTrue(app.staticTexts["organizer-pin"].waitForExistence(timeout:8))
+        XCTAssertFalse(app.images["organizer-public-qr"].exists)
+    }
+
+    func testOwnerCanOpenAndStartShift() {
+        let app=start("es-merchant-owner")
+        tap("owner-status-open",app)
+        tap("owner-publish",app)
+        XCTAssertTrue(app.staticTexts["owner-success"].firstMatch.waitForExistence(timeout:8))
+        tap("owner-book",app)
+        tap("sales-open",app)
+        tap("sales-open-save",app)
+        XCTAssertTrue(app.buttons["sales-plus-pastor"].waitForExistence(timeout:8))
+        tap("sales-plus-pastor",app)
+        XCTAssertTrue(app.buttons["sales-sale-save"].firstMatch.waitForExistence(timeout:8))
+    }
+
+    func testActivationAndAccountTools() {
+        let app=start("en-merchant")
+        tap("desk-activate",app)
+        XCTAssertTrue(app.descendants(matching:.any)["desk-code"].waitForExistence(timeout:7))
+        tap("desk-back",app)
+        tap("desk-reset",app)
+        XCTAssertTrue(app.textFields["desk-name"].waitForExistence(timeout:7))
+        app.terminate()
+        let next=start("en-merchant-organizer")
+        tap("organizer-account",next)
+        XCTAssertTrue(next.buttons["desk-remove"].waitForExistence(timeout:8))
+        tap("desk-logout",next)
+        XCTAssertTrue(next.buttons["desk-sign-in"].waitForExistence(timeout:8))
+    }
+}

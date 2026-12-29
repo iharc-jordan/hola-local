@@ -69,6 +69,7 @@ final class NeighborhoodTests: XCTestCase {
     func testOwnerRainPauseChangesCustomerView() {
         let app = launch("es-home")
         tap("merchant", app)
+        tap("desk-practice", app)
         tap("simulate-rain", app)
         tap("apply-status", app)
         tap("preview-stand", app)

@@ -2,7 +2,7 @@ import SwiftUI
 import CoreImage
 import CoreImage.CIFilterBuiltins
 
-struct MerchantSheet: View {
+struct PracticeBusiness: View {
     @EnvironmentObject var m: MarketStore
     @State private var selected = ""
     @State private var state: Opening = .open
@@ -15,7 +15,7 @@ struct MerchantSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 17) {
-                SheetTop(heading: m.t("Mi negocio","My business"))
+                Text(m.t("Mi negocio de prueba","Practice business")).font(.display(26))
                 Text(m.t("Una actualización cambia tu menú y el enlace de tus clientes. Sin comisión.",
                          "Update your menu and the link customers use in one step. No commission."))
                 Link(destination: m.config.menuTool(english: m.en)) {
@@ -24,7 +24,7 @@ struct MerchantSheet: View {
                 Text(m.t("Guárdalo como imagen o imprímelo. Sin registro ni publicación automática.",
                          "Keep an image or print a copy. No sign-up or automatic posting."))
                     .font(.footnote).foregroundStyle(Color.slate)
-                Link(destination: m.config.link(english: m.en, owner: true)) {
+                Link(destination: m.config.manage(english: m.en)) {
                     LargeAction(label: m.t("Entrar como negocio","Owner sign-in"),symbol:"arrow.up.right.square")
                 }
                 Text(m.t("Para negocios con acceso. Abre en el navegador de cualquier teléfono.",
@@ -253,6 +253,10 @@ struct AboutSheet: View {
                          "Browse without an account or location permission. Saved places and orders stay on this iPhone. Counter orders are saved only when you ask. Cash and the split stay in memory only. We don’t process payments or send orders."))
                 Text(m.t("Consultamos el menú público en Supabase. Al abrir un enlace o el panel del negocio, el proveedor recibe tu solicitud. Cada proveedor puede registrar datos técnicos, como la dirección IP.",
                          "Menus load from Supabase. When you open a link or the owner page, the destination receives your request. Providers may log technical details such as IP addresses."))
+                Text(m.t("Para negocios, el panel privado guarda cuentas, borradores, permisos y movimientos de caja en Supabase. La ficha aprobada incluye solo los datos públicos elegidos. En Cuenta puedes eliminar tu acceso y los datos del negocio.",
+                         "The business dashboard stores accounts, drafts, permissions and shift records in Supabase. An approved listing shows the selected public details. Delete your business account and data under Account."))
+                Text(m.t("WhatsApp abre un borrador. Uber Eats y Rappi usan sus propios precios, disponibilidad y cobro.",
+                         "WhatsApp opens a draft. Uber Eats and Rappi handle their own prices, availability and payments."))
                 Button { confirmation = true } label: {
                     Label(cleared ? m.t("Guardados borrados","Saved data cleared") :
                             m.t("Borrar guardados y pedidos","Clear saved places and orders"),systemImage:"trash")

@@ -23,6 +23,7 @@ struct StandPage: View {
                             SampleNotice(detail: true)
                             heading(stand)
                             location(stand)
+                            DeliveryChoices(stand:stand)
                             if let order = m.orders[stand.id] { reorder(stand, order) }
                             if let budget = picks.budget,
                                let deal = budget.option(at: stand, query: picks.query, now: m.now, online: m.online) {
@@ -346,10 +347,9 @@ struct ShowTicket: View {
                 Text(m.t("Muéstralo al negocio. No se ha enviado nada.","Show this to the vendor. Nothing has been sent."))
                     .font(.callout).foregroundStyle(Color.slate)
                 if let stand {
-                    if let link = stand.messageURL(text,at: m.now,online:m.online) {
-                        Link(destination: link) {
-                            LargeAction(label: m.t("Revisar en WhatsApp","Review in WhatsApp"), symbol: "message")
-                        }
+                    let requestText = text + (takeaway && !service ? "\n¿A qué hora puedo pasar a recogerlo?" : "")
+                    if let link = stand.messageURL(requestText,at: m.now,online:m.online) {
+                        VerifiedExternal(stand:stand,destination:link,platform:"WhatsApp")
                     }
                     let previous = m.orders[stand.id]
                     let saved = previous?.amounts == amounts && ticket.lines.allSatisfy {

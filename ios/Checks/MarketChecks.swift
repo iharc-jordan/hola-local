@@ -14,6 +14,19 @@ struct MarketChecks {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let samples = try Stand.examples(data, reference: now)
         precondition(samples.count == 4)
+        var setup = SetupProfile.from(samples[0])
+        setup.id = "local-123456789abc"
+        precondition(setup.ready && !SetupProfile.blank().ready)
+        let copy = try JSONDecoder().decode(SetupProfile.self, from: JSONEncoder().encode(setup))
+        precondition(copy == setup)
+        precondition(SalesMoney.parse("16,75") == 1675)
+        precondition(SalesMoney.parse("25.009") == nil)
+        precondition(SalesMoney.decimal(-107) == "-1.07")
+        let delivery = "https://www.ubereats.com/mx/store/example/RestaurantIDExample_78"
+        precondition(OrderChannels.clean(delivery + "?pl=drop-this#test",uber:true)?.absoluteString == delivery)
+        precondition(OrderChannels.clean("https://www.ubereats.com.example.org/mx/store/example/RestaurantIDExample_78",uber:true) == nil)
+        precondition(OrderChannels.clean("https://www.rappi.com.mx/restaurantes/123456-example",uber:false) != nil)
+        precondition(config.manage(english:false).absoluteString.hasSuffix("/manage.html?lang=es"))
         precondition(Set(samples.map(\.id)).count == 4)
         let taco = samples[0], corn = samples[1], ice = samples[2], wash = samples[3]
         precondition(taco.matches("piña") && taco.matches("Pina") && taco.matches("tacos pork"))

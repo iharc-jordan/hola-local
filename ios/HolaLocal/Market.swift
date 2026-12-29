@@ -85,6 +85,39 @@ struct SpecialHours: Codable, Identifiable, Hashable {
     }
 }
 
+// Delivery handoffs are opt-in and always point to the restaurant itself.
+// Do not include tracking or address data pasted with a shared link.
+struct OrderChannels: Codable, Hashable {
+    var uberEats: String?
+    var rappi: String?
+
+    static func clean(_ input: String, uber: Bool) -> URL? {
+        let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard raw.count <= 8192,
+              raw.range(of: #"(?i)^https://[a-z0-9.-]+/"#, options: .regularExpression) != nil,
+              !raw.contains("\\"), raw.rangeOfCharacter(from: .controlCharacters) == nil,
+              let value = URLComponents(string: raw),
+              let host = value.host?.lowercased(), value.user == nil, value.password == nil, value.port == nil
+        else { return nil }
+        let domain = uber ? "ubereats.com" : "rappi.com.mx"
+        guard [domain, "www." + domain].contains(host) else { return nil }
+        var path = value.percentEncodedPath
+        if path.hasSuffix("/") { path.removeLast() }
+        guard path.count <= 400, !path.contains("/."), !path.lowercased().contains("%2e"),
+              !path.lowercased().contains("%2f"), let unescaped = path.removingPercentEncoding,
+              unescaped.range(of: #"^[\p{L}\p{M}\p{N}./_~-]+$"#, options: .regularExpression) != nil else { return nil }
+        let rule = uber
+            ? #"^/(?:(?:mx|mx-en)/)?store/(?:[a-zA-Z0-9._~-]|%[A-Fa-f0-9]{2}){1,280}/[a-zA-Z0-9_-]{10,64}$"#
+            : #"^/restaurantes/[0-9]{4,15}-(?:[a-zA-Z0-9._~-]|%[A-Fa-f0-9]{2}){1,280}$"#
+        guard path.range(of: rule, options: .regularExpression) != nil else { return nil }
+        return URL(string: "https://www." + domain + path)
+    }
+
+    func destination(uber: Bool) -> URL? {
+        Self.clean((uber ? uberEats : rappi) ?? "", uber: uber)
+    }
+}
+
 struct Stand: Codable, Identifiable, Hashable {
     let id, name, kind, art: String
     let tagline, landmark, hours: LocalCopy
@@ -98,6 +131,7 @@ struct Stand: Codable, Identifiable, Hashable {
     var unavailable: [String]
     var items: [Product]
     var specialHours: [SpecialHours]?
+    var channels: OrderChannels?
 
     var isExample: Bool { id.hasPrefix("demo-") }
     var laundry: Bool { kind == "laundry" }
@@ -389,6 +423,12 @@ struct Configuration: Decodable {
     let site: URL
     let endpoint: URL
     let publishableKey: String
+
+    func manage(english: Bool) -> URL {
+        site.appendingPathComponent("manage.html").appending(queryItems: [
+            URLQueryItem(name: "lang", value: english ? "en" : "es")
+        ])
+    }
 
     func menuTool(english: Bool) -> URL {
         site.appendingPathComponent("menu.html").appending(queryItems: [
