@@ -51,6 +51,21 @@ final class NeighborhoodTests: XCTestCase {
         XCTAssertTrue(reopened.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Mi pedido")).firstMatch.waitForExistence(timeout: 6))
     }
 
+    func testBudgetKeepsTheRequestedDish() {
+        let app = launch("en-home")
+        tap("search-toggle", app)
+        let search = app.textFields["neighborhood-query"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("mushroom quesadillas\n")
+        XCTAssertTrue(app.buttons["stand-demo-milpa"].waitForExistence(timeout: 10))
+        tap("budget", app)
+        tap("apply-budget", app)
+        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 9))
+        XCTAssertFalse(app.buttons["stand-demo-milpa"].exists)
+        XCTAssertFalse(app.buttons["stand-demo-sol"].exists)
+    }
+
     func testOwnerRainPauseChangesCustomerView() {
         let app = launch("es-home")
         tap("merchant", app)

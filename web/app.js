@@ -257,7 +257,7 @@ function shell() {
       el('div', 'container notice-inner',
         icon('info', 17),
         el('span', '', t('Ejemplo · Negocios y precios ficticios. Sin pedidos reales.',
-          'Sample · Fictional places and prices. No real orders.'), route.demo && practice),
+          'Sample · Fictional places and prices. No real orders.'), route.demo && practice ? [' ', practice] : null),
         route.demo ? link({ demo: false }, 'inline', t('Ver negocios publicados', 'View live listings')) : practice)));
   }
   if (!route.counter && feed.offline && !route.owner) {
@@ -482,7 +482,7 @@ function homePage() {
 
   function refreshCards() {
     const options = findOptions(feed, { ...filters, saved: route.saved ? favorites : null });
-    count.textContent = options.length + t(' opciones', ' options');
+    count.textContent = options.length === 1 ? t('1 opción', '1 option') : options.length + t(' opciones', ' options');
     grid.replaceChildren(...options.map(card));
     if (!options.length) {
       const noFavorites = route.saved && !feed.stands.some(s => favorites.has(s.id));
@@ -533,7 +533,6 @@ function homePage() {
 function setBudget(people, limit) {
   filters.kind = 'food';
   filters.budget = { people, limit };
-  filters.query = '';
   if (modalVisible()) close();
   if (route.welcome || route.stand) navigate({});
   else repaintPage();
@@ -562,7 +561,7 @@ function budgetSheet() {
       return;
     }
     const result = findOptions(feed, { ...filters, saved: route.saved ? favorites : null,
-      query: '', kind: 'food', budget: { people, limit } });
+      kind: 'food', budget: { people, limit } });
     const found = result.length === 1 ? t('1 lugar', '1 place') :
       String(result.length) + t(' lugares', ' places');
     breakdown.replaceChildren(
@@ -589,6 +588,7 @@ function budgetSheet() {
   } },
     el('p', 'muted', t('Calcula una comida por persona con el mismo platillo. Las bebidas y los extras van aparte.',
       'Allow for one main dish per person, all ordering the same dish. Drinks and extras are separate.')),
+    filters.query.trim() && el('p', 'muted', t('Búsqueda', 'Search') + ' · ' + filters.query.trim()),
     el('div', 'count-line', labelPeople, counter),
     el('label', 'field', t('Presupuesto total', 'Total budget'),
       el('span', 'money-input', '$', amount, el('span', '', 'MXN'))),

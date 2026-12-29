@@ -50,6 +50,7 @@ struct Neighborhood: View {
                     Pebble(symbol: searching || !m.filter.query.isEmpty ? "xmark" : "magnifyingglass")
                         .overlay(Circle().stroke(Color.edge))
                 }.accessibilityLabel(m.t("Buscar en los dos idiomas","Search both languages"))
+                    .accessibilityIdentifier("search-toggle")
             }
             if m.checked || m.demoOnly { SampleNotice() }
         }
@@ -60,6 +61,10 @@ struct Neighborhood: View {
             Image(systemName: "magnifyingglass")
             TextField(m.t("Tacos, paletas, lavandería…","Tacos, ice pops, laundry…"), text: $m.filter.query)
                 .autocorrectionDisabled().focused($focused).submitLabel(.search)
+                .accessibilityIdentifier("neighborhood-query")
+                .onChange(of: m.filter.query) { _, value in
+                    if value.count > 100 { m.filter.query = String(value.prefix(100)) }
+                }
                 .onAppear { focused = true }
             if !m.filter.query.isEmpty {
                 Button { m.filter.query = "" } label: { Image(systemName: "xmark.circle.fill") }
@@ -290,14 +295,16 @@ struct BudgetSheet: View {
                         Button { total = String(value) } label: { Tag(title: "$\(value)", selected: limit == value) }
                     }
                 }.buttonStyle(.plain)
-                let matches = Picks(openOnly: m.filter.openOnly, cash: m.filter.cash,
+                if !m.filter.query.isEmpty {
+                    Text(m.t("Búsqueda", "Search") + " · " + m.filter.query).font(.footnote).foregroundStyle(Color.slate)
+                }
+                let matches = Picks(query: m.filter.query, openOnly: m.filter.openOnly, cash: m.filter.cash,
                                     budget: Budget(people: people, pesos: limit))
                     .results(in: m.list, at: m.now, online: m.online).count
                 Text(m.t("Opciones que caben en tu presupuesto", "Options within budget") + " · \(matches)")
                     .font(.footnote.bold()).foregroundStyle(Color.lagoon)
                 Button {
-                    m.filter.query = ""
-                    m.filter.kind = ""
+                    m.filter.kind = "food"
                     m.filter.budget = Budget(people: people, pesos: limit)
                     dismiss()
                 } label: { LargeAction(label: m.t("Ver opciones","Show matches"), symbol: "fork.knife") }
