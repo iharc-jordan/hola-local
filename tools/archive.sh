@@ -20,7 +20,10 @@ printf '%s' "$APPSTORE_PROFILE" | base64 -D > "$job/store.mobileprovision"
 printf '%s' "$TRANSFER_CERTIFICATE" | base64 -D > "$job/recipient.der"
 unset DISTRIBUTION_P12 APPSTORE_PROFILE TRANSFER_CERTIFICATE
 ssl=$(command -v openssl)
-if [[ -x /opt/homebrew/opt/openssl@3/bin/openssl ]]; then ssl=/opt/homebrew/opt/openssl@3/bin/openssl; fi
+for option in /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl; do
+  if [[ -x "$option" ]]; then ssl="$option"; break; fi
+done
+"$ssl" version | grep -q '^OpenSSL 3\.' || { echo "OpenSSL 3 required for private transfer"; exit 2; }
 "$ssl" x509 -inform DER -in "$job/recipient.der" -out "$job/recipient.pem"
 "$ssl" x509 -in "$job/recipient.pem" -noout -checkend 1200 >/dev/null
 security cms -D -i "$job/store.mobileprovision" -o "$job/profile.plist"
@@ -47,7 +50,7 @@ rm -f "$job/dist.p12"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$chain" >/dev/null
 unset pass
 security list-keychains -d user -s "$chain"
-security find-identity -v -p codesigning "$chain" | grep -Fq "($team)"
+security find-identity -v -p codesigning "$chain" | grep -Fq "($team)" || { echo "Signing identity unavailable in temporary keychain"; exit 2; }
 echo 'Profile and signing identity verified'
 xcodebuild -version
 # Suppress distributor details from public logs. Diagnostics below are restricted to project errors.
