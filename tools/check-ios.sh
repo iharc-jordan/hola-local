@@ -30,17 +30,24 @@ xcrun simctl install "$phone" "$app"
 if [[ "$CHECK_LEVEL" == large-type ]]; then
   xcrun simctl ui "$phone" content_size extra-extra-extra-large
 fi
+swiftc tools/verify-frame.swift -o "$RUNNER_TEMP/verify-frame"
 for scene in es-home en-planner en-detail en-ticket en-counter es-saved es-merchant en-welcome; do
   launch=$(SIMCTL_CHILD_HOLA_SCENE="$scene" xcrun simctl launch --terminate-running-process "$phone" "$app_id")
   pid=$(echo "$launch" | awk '{print $NF}')
   echo "Opened $scene"
-  case "$scene" in
-    es-home) sleep 7 ;;
-    en-welcome) sleep 8 ;;
-    *) sleep 4 ;;
-  esac
-  kill -0 "$pid"
-  xcrun simctl io "$phone" screenshot "screenshots/$scene.png"
+  if [[ "$scene" == en-welcome ]]; then sleep 8; else sleep 4; fi
+  for attempt in {1..15}; do
+    kill -0 "$pid"
+    xcrun simctl io "$phone" screenshot "$RUNNER_TEMP/frame.png" 2>/dev/null
+    if "$RUNNER_TEMP/verify-frame" "$RUNNER_TEMP/frame.png"; then
+      mv "$RUNNER_TEMP/frame.png" "screenshots/$scene.png"
+      echo "Inspected $scene on attempt $attempt"
+      break
+    fi
+    echo "Waiting for $scene to render"
+    sleep 2
+  done
+  test -s "screenshots/$scene.png" || { echo "Missing rendered frame for $scene"; exit 1; }
 done
 if [[ "$CHECK_LEVEL" == full ]]; then
   xcrun simctl terminate "$phone" "$app_id" || true
