@@ -1,0 +1,39 @@
+name: Check Hola Local
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verification level
+        type: choice
+        options: [core, simulator, full]
+        default: full
+permissions:
+  contents: read
+jobs:
+  ios:
+    if: github.repository == 'iharc-jordan/hola-local' && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the shared menu, bilingual search and price logic
+        run: |
+          xcodebuild -version
+          swiftc ios/HolaLocal/Market.swift ios/Checks/MarketChecks.swift -o "$RUNNER_TEMP/checks"
+          "$RUNNER_TEMP/checks"
+          node --test tests/*.test.mjs
+      - name: Build and inspect the app
+        if: inputs.mode != 'core'
+        env:
+          CHECK_LEVEL: ${{ inputs.mode }}
+        run: bash tools/check-ios.sh
+      - name: Upload only sample screenshots
+        if: always() && inputs.mode != 'core'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iPhone-samples
+          path: screenshots/*.png
+          retention-days: 1
+          if-no-files-found: ignore

@@ -1,0 +1,42 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "5K4C3BUFMT.io.github.iharc-jordan.holalocal"
+        ],
+        "components": [
+          {
+            "/": "/",
+            "?": {
+              "owner": "1"
+            },
+            "exclude": true,
+            "comment": "The owner portal supports every mobile browser."
+          },
+          {
+            "/": "/",
+            "?": {
+              "stand": "?*"
+            },
+            "comment": "Link to one menu."
+          },
+          {
+            "/": "/",
+            "?": {
+              "welcome": "1"
+            },
+            "comment": "Open the neighborhood welcome guide."
+          },
+          {
+            "/": "/",
+            "?": {
+              "saved": "1"
+            },
+            "comment": "Show this device's saved places."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,271 @@
+[
+  {
+    "id": "demo-sol",
+    "name": "Taquitos del Sol",
+    "kind": "food",
+    "art": "tacos",
+    "tagline": {
+      "es": "Pastor y piña en tortilla de maíz",
+      "en": "Pork tacos with pineapple on corn tortillas"
+    },
+    "landmark": {
+      "es": "Carrito con toldo naranja, junto al mural del sol.",
+      "en": "Orange canopy beside the sun mural."
+    },
+    "hours": {
+      "es": "Mar a dom · 18:00–23:00",
+      "en": "Tue–Sun · 6–11 pm"
+    },
+    "payments": [
+      "cash",
+      "transfer"
+    ],
+    "mapsUrl": null,
+    "whatsapp": null,
+    "status": "open",
+    "unavailable": [],
+    "items": [
+      {
+        "id": "pastor",
+        "price": 75,
+        "meal": true,
+        "name": {
+          "es": "Orden de 3 tacos al pastor",
+          "en": "3 tacos al pastor"
+        },
+        "detail": {
+          "es": "Cerdo adobado, piña, cebolla y cilantro.",
+          "en": "Marinated pork, pineapple, onion and cilantro."
+        }
+      },
+      {
+        "id": "gringa",
+        "price": 95,
+        "meal": true,
+        "name": {
+          "es": "Gringa de pastor",
+          "en": "Gringa with pastor"
+        },
+        "detail": {
+          "es": "Dos tortillas de harina con pastor y queso fundido.",
+          "en": "Two flour tortillas with pork and melted cheese."
+        }
+      },
+      {
+        "id": "taco",
+        "price": 28,
+        "meal": false,
+        "name": {
+          "es": "Taco al pastor",
+          "en": "Single pork taco"
+        },
+        "detail": {
+          "es": "Una pieza en tortilla de maíz.",
+          "en": "One taco on a corn tortilla."
+        }
+      },
+      {
+        "id": "jamaica",
+        "price": 25,
+        "meal": false,
+        "name": {
+          "es": "Agua de jamaica",
+          "en": "Hibiscus cooler"
+        },
+        "detail": {
+          "es": "Vaso de 500 ml.",
+          "en": "One 500 ml cup."
+        }
+      }
+    ]
+  },
+  {
+    "id": "demo-milpa",
+    "name": "Milpa Violeta",
+    "kind": "food",
+    "art": "corn",
+    "tagline": {
+      "es": "Quesadillas de maíz azul hechas a mano",
+      "en": "Handmade blue corn quesadillas"
+    },
+    "landmark": {
+      "es": "Comal bajo el letrero morado, al otro lado de la jardinera.",
+      "en": "Purple sign just past the planter."
+    },
+    "hours": {
+      "es": "Lun a sáb · 17:30–22:30",
+      "en": "Mon–Sat · 5:30–10:30 pm"
+    },
+    "payments": [
+      "cash",
+      "card"
+    ],
+    "mapsUrl": null,
+    "whatsapp": null,
+    "status": "open",
+    "unavailable": [
+      "champi"
+    ],
+    "items": [
+      {
+        "id": "flor",
+        "price": 85,
+        "meal": true,
+        "name": {
+          "es": "Orden de 2 quesadillas de flor",
+          "en": "2 squash blossom quesadillas"
+        },
+        "detail": {
+          "es": "Flor de calabaza y queso Oaxaca en maíz azul.",
+          "en": "Squash blossoms and Oaxaca cheese in blue corn tortillas."
+        }
+      },
+      {
+        "id": "tinga",
+        "price": 90,
+        "meal": true,
+        "name": {
+          "es": "Orden de 2 quesadillas de tinga",
+          "en": "2 chicken tinga quesadillas"
+        },
+        "detail": {
+          "es": "Pollo con jitomate, chipotle y queso.",
+          "en": "Shredded chicken, tomato, chipotle and cheese."
+        }
+      },
+      {
+        "id": "champi",
+        "price": 80,
+        "meal": true,
+        "name": {
+          "es": "Orden de 2 quesadillas de champiñones",
+          "en": "2 mushroom quesadillas"
+        },
+        "detail": {
+          "es": "Champiñones al comal y queso.",
+          "en": "Griddled mushrooms and cheese."
+        }
+      },
+      {
+        "id": "esquite",
+        "price": 40,
+        "meal": false,
+        "name": {
+          "es": "Vaso de esquites",
+          "en": "Cup of esquites"
+        },
+        "detail": {
+          "es": "Maíz con limón, mayonesa, queso y chile al gusto.",
+          "en": "Corn, lime, mayo, cheese and optional chile."
+        }
+      }
+    ]
+  },
+  {
+    "id": "demo-coco",
+    "name": "Coco Nube",
+    "kind": "treat",
+    "art": "ice",
+    "tagline": {
+      "es": "Paletas de fruta y coco",
+      "en": "Handmade fruit and coconut ice pops"
+    },
+    "landmark": {
+      "es": "Carrito azul con una paleta pintada en la sombrilla.",
+      "en": "Blue cart with an ice pop painted on the umbrella."
+    },
+    "hours": {
+      "es": "Vie a dom · 15:00–21:00",
+      "en": "Fri–Sun · 3–9 pm"
+    },
+    "payments": [
+      "cash"
+    ],
+    "mapsUrl": null,
+    "whatsapp": null,
+    "status": "sold_out",
+    "unavailable": [],
+    "items": [
+      {
+        "id": "coco",
+        "price": 45,
+        "meal": false,
+        "name": {
+          "es": "Paleta de coco",
+          "en": "Coconut ice pop"
+        },
+        "detail": {
+          "es": "De leche con trocitos de coco.",
+          "en": "Creamy milk base with pieces of coconut."
+        }
+      },
+      {
+        "id": "mango",
+        "price": 38,
+        "meal": false,
+        "name": {
+          "es": "Paleta de mango",
+          "en": "Mango ice pop"
+        },
+        "detail": {
+          "es": "De agua con pulpa de mango.",
+          "en": "Water-based with mango pulp."
+        }
+      }
+    ]
+  },
+  {
+    "id": "demo-brisa",
+    "name": "Ropa al Viento",
+    "kind": "laundry",
+    "art": "wash",
+    "tagline": {
+      "es": "Lavado, secado y doblado",
+      "en": "Wash, dry and fold"
+    },
+    "landmark": {
+      "es": "Puerta verde con un tendedero pintado. Entrega en mostrador.",
+      "en": "Green door with a painted clothesline. Drop off at the counter."
+    },
+    "hours": {
+      "es": "Lun a sáb · 08:00–18:00",
+      "en": "Mon–Sat · 8 am–6 pm"
+    },
+    "payments": [
+      "cash",
+      "transfer"
+    ],
+    "mapsUrl": null,
+    "whatsapp": null,
+    "status": "unknown",
+    "unavailable": [],
+    "items": [
+      {
+        "id": "bolsa",
+        "price": 105,
+        "meal": false,
+        "name": {
+          "es": "Bolsa de ropa de hasta 3 kg",
+          "en": "Laundry bag up to 3 kg"
+        },
+        "detail": {
+          "es": "Carga mínima. Pregunta si queda lista para mañana.",
+          "en": "Minimum load. Ask about next-day pickup."
+        }
+      },
+      {
+        "id": "cobija",
+        "price": 120,
+        "meal": false,
+        "name": {
+          "es": "Cobija individual",
+          "en": "Single blanket"
+        },
+        "detail": {
+          "es": "Una pieza. Confirma la fecha de entrega.",
+          "en": "One blanket. Check the pickup date."
+        }
+      }
+    ]
+  }
+]

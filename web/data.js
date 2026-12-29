@@ -1,0 +1,132 @@
+// Only the Supabase publishable client key is shipped. Access control lives in Postgres.
+import { DURATIONS, STATES } from './logic.js';
+
+let setup;
+let session = null; // A reload signs the owner out. No password or refresh token in storage.
+let originTime = 0;
+let previous = null;
+const freshness = 30 * 86400000;
+const getConfig = async () => {
+  if (setup) return setup;
+  const res = await fetch('./config.json', { cache: 'no-store' });
+  if (!res.ok) throw Error('No configuration');
+  const config = await res.json();
+  if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(config.endpoint) ||
+      !config.publishableKey.startsWith('sb_publishable_')) throw Error('Invalid configuration');
+  setup = config;
+  return config;
+};
+
+async function request(route, { body = null, token = null, method = body ? 'POST' : 'GET' } = {}) {
+  const { endpoint, publishableKey } = await getConfig();
+  const headers = { apikey: publishableKey, Accept: 'application/json' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  if (body) headers['Content-Type'] = 'application/json';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9500);
+  try {
+    const response = await fetch(endpoint + route, {
+      method, headers, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
+      signal: controller.signal, redirect: 'error', body: body ? JSON.stringify(body) : undefined
+    });
+    if (!response.ok) {
+      if (response.status === 401 && token && session?.token === token) session = null;
+      throw Error('Request rejected');
+    }
+    return response.status === 204 ? true : await response.json();
+  } finally { clearTimeout(timer); }
+}
+
+async function examples(offline = false) {
+  const r = await fetch('./demo.json');
+  if (!r.ok) throw Error('No examples');
+  const data = await r.json();
+  if (!originTime) originTime = Date.now();
+  const stands = data.map((s, i) => {
+    const age = [8, 21, 45, 0][i] ?? 0;
+    const start = originTime - age * 60000;
+    return { ...s, whatsapp: null, mapsUrl: null,
+      verifiedAt: new Date(originTime - 86400000 * (i + 1)).toISOString(),
+      updatedAt: age ? new Date(start).toISOString() : null,
+      until: age ? new Date(start + 120 * 60000).toISOString() : null };
+  });
+  return { demo: true, stands, offline };
+}
+
+const isCurrent = s => !s.id.startsWith('demo-') && Date.parse(s.verifiedAt) > Date.now() - freshness;
+export async function loadFeed(forceExamples = false) {
+  if (forceExamples) return examples();
+  try {
+    const rows = await request('/rest/v1/stands?select=*&order=id.asc');
+    if (!Array.isArray(rows)) throw Error('Invalid response');
+    previous = rows.filter(isCurrent);
+    if (previous.length) return { demo: false, offline: false, stands: previous };
+  } catch {
+    // Never turn a failed real vendor link into a different vendor's page.
+    if (previous?.length) return { demo: false, offline: true, stands: previous.filter(isCurrent)
+      .map(s => ({ ...s, status: 'unknown', unavailable: [], until: null, updatedAt: null, whatsapp: null, mapsUrl: null })) };
+    return examples(true);
+  }
+  return examples();
+}
+
+function activeToken() {
+  if (session && session.expires > Date.now() + 5000) return session.token;
+  session = null;
+  return null;
+}
+
+export async function currentOwner() {
+  const token = activeToken();
+  if (!token) return null;
+  const assignments = await request('/rest/v1/my_stand?select=id', { token });
+  const id = assignments.length === 1 && assignments[0].id;
+  if (!id) return null;
+  const rows = await request('/rest/v1/stands?select=*&id=eq.' + encodeURIComponent(id), { token });
+  return rows.find(s => s.id === id && isCurrent(s)) ?? null;
+}
+
+export async function login(email, password) {
+  if (session) await logout();
+  const r = await request('/auth/v1/token?grant_type=password', { body: { email, password } });
+  if (!r.access_token || !r.expires_in) throw Error('Missing session');
+  session = { token: r.access_token, expires: Date.now() + r.expires_in * 1000 };
+  try {
+    const owner = await currentOwner();
+    if (!owner) throw Error('No current listing');
+    return owner;
+  } catch (error) {
+    await logout();
+    throw error;
+  }
+}
+
+export async function logout() {
+  const token = activeToken();
+  session = null;
+  if (token) {
+    try { await request('/auth/v1/logout?scope=local', { token, method: 'POST' }); }
+    catch { /* Tokens are in memory only and discarded on this device. */ }
+  }
+}
+
+export async function updateStand(id, {status, minutes, unavailable}) {
+  const token = activeToken();
+  if (!token || !DURATIONS.includes(minutes) || !STATES.includes(status) ||
+      !Array.isArray(unavailable)) throw Error('Bad update');
+  const ok = await request('/rest/v1/rpc/set_stand_status', { token, body: {
+    p_id: id, p_status: status, p_minutes: minutes, p_unavailable: status === 'open' ? unavailable : []
+  }});
+  if (ok !== true) throw Error('Update rejected');
+  const updated = await currentOwner();
+  if (!updated || updated.id !== id) throw Error('Verification failed');
+  return updated;
+}
+
+export async function withdraw(id) {
+  const token = activeToken();
+  if (!token || await request('/rest/v1/rpc/withdraw_stand', { token, body: { p_id: id } }) !== true)
+    throw Error('Withdrawal rejected');
+  previous = previous?.filter(s => s.id !== id) ?? null;
+  await logout();
+}
