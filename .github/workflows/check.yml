@@ -5,14 +5,19 @@ on:
       mode:
         description: Verification level
         type: choice
-        options: [core, simulator, full]
+        options: [core, simulator, full, large-type]
         default: full
+      runner:
+        description: Standard public runner
+        type: choice
+        options: [macos-26, macos-26-intel]
+        default: macos-26
 permissions:
   contents: read
 jobs:
   ios:
     if: github.repository == 'iharc-jordan/hola-local' && github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

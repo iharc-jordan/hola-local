@@ -8,12 +8,16 @@ base=(-project ios/HolaLocal.xcodeproj -scheme HolaLocal -derivedDataPath "$deri
 plutil -lint ios/Info.plist ios/HolaLocal.entitlements ios/HolaLocal/PrivacyInfo.xcprivacy
 xcrun simctl list devices available -j > "$RUNNER_TEMP/phones.json"
 phone=$(python3 - "$RUNNER_TEMP/phones.json" <<'PY'
-import json,sys
+import json,sys,os
 groups=json.load(open(sys.argv[1]))['devices']
 pool=[d for r,ds in groups.items() if '.iOS-' in r for d in ds if d['name'].startswith('iPhone') and d['isAvailable']]
-for name in ('iPhone 17','iPhone 16','iPhone 16 Pro','iPhone 15'):
+models = ('iPhone 17','iPhone 16','iPhone 16 Pro','iPhone 15')
+if os.getenv('CHECK_LEVEL')=='large-type':
+    models = ('iPhone SE (3rd generation)','iPhone 13 mini','iPhone 16e','iPhone 17e')+models
+for name in models:
     found=next((d for d in pool if d['name']==name),None)
     if found: break
+print('Testing ' + (found or pool[0])['name'], file=sys.stderr)
 print((found or pool[0])['udid'])
 PY
 )
@@ -23,6 +27,9 @@ app="$derived/Build/Products/Debug-iphonesimulator/HolaLocal.app"
 test -s "$app/art/tacos.png" && test -s "$app/demo.json" && test -s "$app/config.json"
 xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$app"
+if [[ "$CHECK_LEVEL" == large-type ]]; then
+  xcrun simctl ui "$phone" content_size extra-extra-extra-large
+fi
 for scene in es-home en-planner en-detail en-ticket en-counter es-saved es-merchant en-welcome; do
   launch=$(SIMCTL_CHILD_HOLA_SCENE="$scene" xcrun simctl launch --terminate-running-process "$phone" "$app_id")
   pid=$(echo "$launch" | awk '{print $NF}')
@@ -45,6 +52,6 @@ if [[ "$CHECK_LEVEL" == full ]]; then
   grep -E "Test Case|Executed [[:digit:]]+ test|TEST SUCCEEDED" "$RUNNER_TEMP/ui.log"
 fi
 xcrun simctl shutdown "$phone"
-if [[ "$CHECK_LEVEL" == full ]]; then
+if [[ "$CHECK_LEVEL" == full || "$CHECK_LEVEL" == large-type ]]; then
   xcodebuild -quiet "${base[@]}" -configuration Release -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO build
 fi
