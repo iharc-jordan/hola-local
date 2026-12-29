@@ -1,6 +1,7 @@
 import SwiftUI
 
 private enum SalesScreen: Hashable {
+    case week
     case start
     case sale(String)
     case expense(String)
@@ -38,7 +39,7 @@ struct SalesDesk: View {
             VStack(alignment: .leading, spacing: 16) {
                 header
                 if let book {
-                    if let day = book.today { daily(day) }
+                    overview(book.today)
                     if let shift = book.active, let version = shift.version, shift.closedAt == nil {
                         active(shift, version: version)
                     } else if book.active == nil {
@@ -95,6 +96,28 @@ struct SalesDesk: View {
         }
     }
 
+    private func overview(_ day: SalesDay?) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let day {
+                daily(day)
+                Divider()
+            }
+            Button { open(.week) } label: {
+                HStack {
+                    Label(t("Últimos 7 días", "Last 7 days"), systemImage: "chart.bar")
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                }
+                .font(.subheadline.bold()).foregroundStyle(Color.lagoon)
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(failure != nil)
+            .accessibilityIdentifier("sales-week")
+        }
+        .padding(.horizontal, 12).padding(.top, day == nil ? 0 : 12)
+        .background(Color.leaf, in: RoundedRectangle(cornerRadius: 16))
+    }
+
     private func daily(_ day: SalesDay) -> some View {
         DisclosureGroup {
             VStack(alignment: .leading, spacing: 8) {
@@ -119,7 +142,7 @@ struct SalesDesk: View {
                     .font(.subheadline.monospacedDigit().bold())
             }
         }
-        .padding(12).background(Color.leaf, in: RoundedRectangle(cornerRadius: 16))
+        .padding(.bottom, 5)
         .accessibilityIdentifier("sales-day")
     }
 
@@ -229,6 +252,8 @@ struct SalesDesk: View {
 
     @ViewBuilder private func destination(_ page: SalesScreen) -> some View {
         switch page {
+        case .week:
+            SalesWeekReport(english: english, practice: practice, call: call)
         case .start:
             SalesOpening(english: english) { body in write(body, version: nil) }
         case .sale(let version):

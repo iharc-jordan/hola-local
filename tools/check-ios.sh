@@ -33,13 +33,37 @@ xcrun simctl install "$phone" "$app"
 if [[ "$CHECK_LEVEL" == large-type ]]; then
   xcrun simctl ui "$phone" content_size extra-extra-extra-large
 fi
+if [[ "$CHECK_LEVEL" == full ]]; then
+  echo "Exercising the interfaces $(date -u)"
+  xcodebuild "${base[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/HolaTests.xcresult" test 2>&1 | tee "$RUNNER_TEMP/ui.log" | awk '/Test Case|Executed [0-9]+ test|TEST SUCCEEDED|error:|fatal error/ {print substr($0,1,420); fflush()}' || {
+    grep -E "error:|warning:|fatal|[Ff]ailed|Test Case|Testing cancelled" "$RUNNER_TEMP/ui.log" | tail -40 || true
+    grep -B12 -A4 "error:.*DeskTests" "$RUNNER_TEMP/ui.log" | tail -90 || true
+    tail -15 "$RUNNER_TEMP/ui.log"
+    # Debug tests use fictional profiles with an offline service. Save only
+    # their rendered failure screenshots, never a simulator state bundle.
+    if [[ -d "$RUNNER_TEMP/HolaTests.xcresult" ]]; then
+      xcrun xcresulttool export attachments --path "$RUNNER_TEMP/HolaTests.xcresult" --output-path "$RUNNER_TEMP/TestFrames" --only-failures || true
+      if [[ -d "$RUNNER_TEMP/TestFrames" ]]; then
+        find "$RUNNER_TEMP/TestFrames" -type f -name '*.png' -exec cp {} screenshots/ \;
+      fi
+    fi
+    exit 1
+  }
+  grep -E "Test Case|Executed [[:digit:]]+ test|TEST SUCCEEDED" "$RUNNER_TEMP/ui.log"
+fi
 swiftc tools/verify-frame.swift -o "$RUNNER_TEMP/verify-frame"
 for scene in es-home en-planner en-detail en-ticket en-counter en-repeat es-saved es-merchant en-welcome en-merchant-organizer es-merchant-owner; do
   launch=$(SIMCTL_CHILD_HOLA_SCENE="$scene" xcrun simctl launch --terminate-running-process "$phone" "$app_id")
   pid=$(echo "$launch" | awk '{print $NF}')
   echo "Opened $scene"
   if [[ "$scene" == en-welcome ]]; then sleep 8; else sleep 4; fi
-  for attempt in {1..15}; do
+  for attempt in {1..30}; do
+    if [[ "$attempt" == 16 ]]; then
+      echo "Retrying cold simulator launch for $scene"
+      launch=$(SIMCTL_CHILD_HOLA_SCENE="$scene" xcrun simctl launch --terminate-running-process "$phone" "$app_id")
+      pid=$(echo "$launch" | awk '{print $NF}')
+      sleep 6
+    fi
     kill -0 "$pid"
     xcrun simctl io "$phone" screenshot "$RUNNER_TEMP/frame.png" 2>/dev/null
     if "$RUNNER_TEMP/verify-frame" "$RUNNER_TEMP/frame.png"; then
@@ -50,19 +74,12 @@ for scene in es-home en-planner en-detail en-ticket en-counter en-repeat es-save
     echo "Waiting for $scene to render"
     sleep 2
   done
-  test -s "screenshots/$scene.png" || { echo "Missing rendered frame for $scene"; exit 1; }
-done
-if [[ "$CHECK_LEVEL" == full ]]; then
-  xcrun simctl terminate "$phone" "$app_id" || true
-  echo "Exercising the interfaces $(date -u)"
-  xcodebuild "${base[@]}" -configuration Debug -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage en -testRegion US test >"$RUNNER_TEMP/ui.log" 2>&1 || {
-    grep -E "error:|warning:|fatal|[Ff]ailed|Test Case|Testing cancelled" "$RUNNER_TEMP/ui.log" | tail -40 || true
-    grep -B12 -A4 "error:.*DeskTests" "$RUNNER_TEMP/ui.log" | tail -90 || true
-    tail -15 "$RUNNER_TEMP/ui.log"
+  if [[ ! -s "screenshots/$scene.png" ]]; then
+    cp "$RUNNER_TEMP/frame.png" "screenshots/failed-$scene.png"
+    echo "Missing rendered frame for $scene"
     exit 1
-  }
-  grep -E "Test Case|Executed [[:digit:]]+ test|TEST SUCCEEDED" "$RUNNER_TEMP/ui.log"
-fi
+  fi
+done
 xcrun simctl shutdown "$phone"
 if [[ "$CHECK_LEVEL" == full || "$CHECK_LEVEL" == large-type ]]; then
   echo "Checking the release build $(date -u)"

@@ -32,6 +32,7 @@ struct DeskSnapshot: Decodable {
     let profile: SetupProfile?
     let stand: Stand?
     let book: SalesBook?
+    let week: SalesWeek?
     let channels: OrderChannels?
 
     static func decode(_ raw: [String:Any]) throws -> DeskSnapshot {

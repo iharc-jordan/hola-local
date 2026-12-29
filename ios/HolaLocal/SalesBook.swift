@@ -55,6 +55,14 @@ struct SalesLine: Codable {
 enum SalesMoney {
     static let maximum = 9_999_999_999
 
+    // Round to the nearest centavo, with exact halves rounded up. Avoid
+    // floating-point conversion and adding half a count to a large sum.
+    static func average(_ sales: Int, count: Int) -> Int? {
+        guard count > 0, sales >= 0 else { return nil }
+        let remainder = sales % count
+        return sales / count + (remainder >= count - remainder ? 1 : 0)
+    }
+
     // Parse manually. A partial decimal, exponent or thousands separator
     // must never change the amount that's written to the owner's record.
     static func parse(_ raw: String) -> Int? {

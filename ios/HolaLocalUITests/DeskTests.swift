@@ -52,6 +52,14 @@ final class DeskTests: XCTestCase {
         XCTAssertFalse(app.images["organizer-public-qr"].exists)
     }
 
+    func testWeekIsAvailableBeforeOpeningTheTill() {
+        let app=start("es-merchant-owner")
+        tap("owner-book",app)
+        tap("sales-week",app)
+        XCTAssertTrue(app.descendants(matching:.any)["sales-week-report"].firstMatch.waitForExistence(timeout:10))
+        XCTAssertTrue(app.descendants(matching:.any)["sales-week-empty"].firstMatch.waitForExistence(timeout:10))
+    }
+
     func testOwnerCanOpenAndStartShift() {
         let app=start("es-merchant-owner")
         tap("owner-status-open",app)

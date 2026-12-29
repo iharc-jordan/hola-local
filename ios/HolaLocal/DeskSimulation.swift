@@ -99,6 +99,20 @@ final class DeskSimulation {
         let zero: [String:Any]=["sales":0,"expenses":0]
         let byMethod=["cash":zero,"transfer":zero,"card":zero]
         let totals: [String:Any]=["sales":0,"expenses":0,"saleCount":0,"expenseCount":0,"byMethod":byMethod]
+        if input["op"] as? String=="week" {
+            let now=Date()
+            let days: [[String:Any]]=(0..<7).map { i in
+                var day=totals
+                day["day"]=SpecialHours.date(now.addingTimeInterval(Double(i-6)*86400))
+                return day
+            }
+            var report=totals
+            report["days"]=days
+            report["from"]=days[0]["day"]
+            report["through"]=days[6]["day"]
+            report["items"]=[String]()
+            return try .decode(["week":report])
+        }
         if input["op"] as? String=="open" {
             var start=totals
             start["id"]=UUID().uuidString.lowercased()
