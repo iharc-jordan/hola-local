@@ -110,10 +110,12 @@ test('Worker never handles live listings, owner access, authenticated requests o
   for (const path of ['/', '/?lang=es', '/?owner=1', '/?welcome=1', '/?stand=cocina', '/?counter=1&stand=cocina',
     '/?counter=1&owner=1', '/?counter=1&token=x', '/menu.html?private=value', '/?counter=0', '/?counter=1&counter=1',
     '/?counter=1&lang=other', '/?counter=1&home=no', '/config.json', '/data.js', '/demo.json', '/app.js?name=x',
-    '/auth/v1/user', '/rest/v1/stands', 'https://unrelated.invalid/app.js', 'https://example.supabase.co/rest/v1/stands']) {
+    '/manage.html', '/manage.html?lang=es#claim=example', '/manage.js', '/sales.js', '/trial.js', '/channels.js',
+    '/profile-editor.js', '/api/desk', '/functions/v1/market-desk', '/auth/v1/user', '/rest/v1/stands', 'https://unrelated.invalid/app.js', 'https://example.supabase.co/rest/v1/stands']) {
     assert.equal(await s.visit(path), undefined, path);
   }
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) assert.equal(await s.visit('/?counter=1', { method }), undefined);
+  assert.equal(await s.visit('/api/desk', { method: 'POST' }), undefined);
   for (const key of ['Authorization', 'Range', 'apikey']) {
     assert.equal(await s.visit('/style.css', { headers: new Headers({ [key]: 'test' }) }), undefined);
   }

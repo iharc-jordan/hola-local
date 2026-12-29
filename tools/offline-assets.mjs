@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
 export const files = [
-  '/', '/style.css', '/app.js', '/ui.js', '/logic.js', '/special.js',
+  '/', '/style.css', '/app.js', '/ui.js', '/logic.js', '/special.js', '/delivery.js',
   '/counter.js', '/counter-orders.js', '/offline.js', '/owners.js',
   '/menu.html', '/menu.js', '/menu.css', '/manifest.webmanifest', '/sun-192.png',
   '/art/mark.png', '/art/icon.png', '/art/fraunces.woff2', '/art/stand.png',

@@ -6,6 +6,7 @@ let setup;
 let session = null; // A reload signs the owner out. No password or refresh token in storage.
 let originTime = 0;
 let previous = null;
+let readVersion = 0;
 const freshness = 30 * 86400000;
 const getConfig = async () => {
   if (setup) return setup;
@@ -55,14 +56,36 @@ async function examples(offline = false) {
   return { demo: true, stands, offline };
 }
 
-const isCurrent = s => !s.id.startsWith('demo-') && Date.parse(s.verifiedAt) > Date.now() - freshness;
+export const isCurrent = s => typeof s?.id === 'string' && !s.id.startsWith('demo-') &&
+  Date.parse(s.verifiedAt) > Date.now() - freshness;
+
+// An empty public result means the listing is no longer available. A failed
+// request is different: the UI can keep an explicitly offline estimate.
+export async function loadStand(id) {
+  if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) || id.startsWith('demo-')) {
+    throw Error('Invalid public listing');
+  }
+  const version = ++readVersion;
+  const rows = await request('/rest/v1/stands?select=*&id=eq.' + encodeURIComponent(id) + '&limit=1');
+  if (!Array.isArray(rows) || rows.length > 1 ||
+      (rows.length && (rows[0]?.id !== id || !Array.isArray(rows[0].items)))) throw Error('Invalid response');
+  const current = isCurrent(rows[0]) ? rows[0] : null;
+  if (version === readVersion && previous) {
+    previous = current ? previous.map(row => row.id === id ? current : row) :
+      previous.filter(row => row.id !== id);
+  }
+  return current;
+}
+
 export async function loadFeed(forceExamples = false) {
   if (forceExamples) return examples();
+  const version = ++readVersion;
   try {
     const rows = await request('/rest/v1/stands?select=*&order=id.asc');
     if (!Array.isArray(rows)) throw Error('Invalid response');
-    previous = rows.filter(isCurrent);
-    if (previous.length) return { demo: false, offline: false, stands: previous };
+    const current = rows.filter(isCurrent);
+    if (version === readVersion) previous = current;
+    if (current.length) return { demo: false, offline: false, stands: current };
   } catch {
     // Never turn a failed real vendor link into a different vendor's page.
     if (previous?.length) return { demo: false, offline: true, stands: previous.filter(isCurrent)

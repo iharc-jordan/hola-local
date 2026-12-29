@@ -154,6 +154,7 @@ function paint(canvas,page,index,total,image){
 
 const words={
   free:['Herramienta gratis · Sin cuenta','Free tool · No account needed'],
+  manage:['Gestionar mi negocio ↗','Manage my business ↗'],
   make:['Crea tu','Make your'],menu:['menú','menu'],
   lead:['Una imagen para WhatsApp, Instagram o tu mostrador. No se publica aquí.','An image for WhatsApp, Instagram or your counter. Nothing is posted here.'],
   jump:['Ver mi menú ↓','See my menu ↓'],edit:['Editar ↑','Edit ↑'],
@@ -388,6 +389,7 @@ function translate(){
   document.documentElement.lang=lang;
   document.title=`${t('make')} ${t('menu')} · Hola Local`;
   $('home').href=`./?lang=${lang}`;
+  $('manage').href=`/manage.html?lang=${lang}`;
   $('languages').setAttribute('aria-label',lang==='es'?'Idioma':'Language');
   document.querySelectorAll('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lang===lang)));
   document.querySelectorAll('[data-t]').forEach(el=>{el.textContent=t(el.dataset.t)});

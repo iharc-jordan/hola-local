@@ -22,6 +22,8 @@ header{height:86px;border-bottom:1px solid var(--rule)}
 .brand{gap:9px;text-decoration:none;color:var(--ink);font:800 1.73rem/1 var(--display);letter-spacing:-.05em}
 nav,.pay{gap:5px}
 nav{border:1px solid var(--rule);background:var(--white);padding:3px;border-radius:99px;gap:2px}
+.maker-links{display:flex;gap:.35rem 1rem;align-items:center;flex-wrap:wrap;margin-top:.75rem}
+#manage{display:inline-flex;align-items:center;min-height:44px;font-size:.93rem;font-weight:680;color:var(--green);text-underline-offset:.2em}
 nav button{font-size:14px;padding:10px 15px;min-height:40px;border:0;background:none}
 [aria-pressed=true],.primary{background:var(--green);border-color:var(--green);color:white}
 .primary:hover{background:var(--ink)}
@@ -103,7 +105,7 @@ details[open]>summary:after{content:'−'}
   .intro{padding:24px 2px 20px}
   .intro p:not(.label){font-size:1rem}
   .mobile{display:block}
-  #jump{margin-top:14px;color:var(--green)}
+  #jump{color:var(--green)}
   .size{display:none}
   #preview{position:static;width:100%;align-self:center;scroll-margin:10px}
   #editor{scroll-margin:10px}

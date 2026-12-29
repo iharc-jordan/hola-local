@@ -3,6 +3,7 @@ import { localClock, localDate, money, statusOf, selectedMenu, bestMenuItem, fin
 import { el, button, iconButton, externalLink, icon, art, title, label, lang, setLanguage, t, local,
   toast, close, dialog, modalVisible, stepper, shareTools, copy, storageRead, storageWrite } from './ui.js';
 import { ownerPage } from './owners.js';
+import { cleanDelivery } from './delivery.js';
 import { playaDay, validSpecialHours, specialLabel } from './special.js';
 // Load the counter with the page. It remains available if the signal drops at a stand.
 import { counterPage } from './counter.js';
@@ -18,25 +19,32 @@ let route = readRoute();
 let baseFeed = null;
 let feed = null;
 let run = 0;
+let loadingPage = null;
 let lastRefresh = 0;
+let lastDetail = null;
+let refreshing;
+let pendingRefresh = false;
+let actionVersion = 0;
 let lastPulse = '';
 let lastMenu = null;
 let changes = route.counter ? new Map() : readSamples();
 let favorites = new Set();
 const baskets = new Map();
-const retired = new Set();
+const retired = new Map();
 let updates;
 
-// Notify other tabs on this origin after an owner confirms an update. Never post
-// credentials or any part of a customer's selection. Polling still works without this API.
+// Owners signal public changes from a separate page. Never exchange credentials or a basket here.
 function listenForListings() {
   if (updates || !window.BroadcastChannel) return;
   try {
     updates = new window.BroadcastChannel('hola-local.public');
     updates.onmessage = ({ data }) => {
       if (data?.removed && typeof data.removed === 'string') {
-        forgetStand(data.removed, false);
-      } else if (data?.refresh && !route.demo && !route.owner && !route.counter) reload();
+        forgetStand(data.removed);
+      } else if (data?.refresh && !route.demo && !route.owner && !route.counter) {
+        if (document.hidden || navigator.onLine === false || loadingPage === run) pendingRefresh = true;
+        else reload(false, true);
+      }
     };
   } catch { /* Some private browsers disable cross-tab messaging. */ }
 }
@@ -52,12 +60,36 @@ function readRoute() {
   const installed = query.get('home') === '1' && query.get('counter') === '1';
   const fallback = installed && /^en(?:-|$)/i.test(navigator.language) ? 'en' : 'es';
   setLanguage(query.get('lang') || fallback);
+  if (query.get('owner') === '1' && query.get('demo') !== '1') return { manage: true };
   if (query.get('counter') === '1') return { counter: true, demo: false };
   return {
     stand: query.get('stand'), owner: query.get('owner') === '1',
     welcome: query.get('welcome') === '1', demo: query.get('demo') === '1',
     saved: query.get('saved') === '1', sample: query.get('sample')
   };
+}
+
+const managementURL = () => '/manage.html?lang=' + lang;
+const managementLink = (cls, ...children) => el('a', { href: managementURL(), class: cls }, children);
+function shopLink() {
+  const shop = managementLink('nav-link shop-nav', icon('store'),
+    el('span', 'nav-text', t('Mi negocio', 'My business')));
+  shop.setAttribute('aria-label', t('Mi negocio', 'My business'));
+  return shop;
+}
+
+function openManagement() {
+  // Keep old printed owner links useful. Only language belongs on the new login page.
+  run++;
+  const titleText = t('Mi negocio', 'My business');
+  pageTitle(titleText);
+  header.replaceChildren(brand());
+  notice.replaceChildren();
+  notice.hidden = true;
+  footer.replaceChildren();
+  main.replaceChildren(el('section', 'entry narrow', title(titleText),
+    managementLink('button primary', t('Abrir mi negocio', 'Open my business'), icon('right'))));
+  location.replace(managementURL());
 }
 
 function href(to = {}) {
@@ -93,12 +125,14 @@ function link(to, cls, ...children) {
 }
 
 function routeChanged() {
+  run++;
+  actionVersion++;
   if (modalVisible()) close();
   const previous = route;
   route = readRoute();
+  if (route.manage) return openManagement();
   if (route.counter) {
     // A feed response from a page the user already left must not replace the editor.
-    run++;
     render();
     return;
   }
@@ -112,6 +146,7 @@ function routeChanged() {
     return;
   }
   render();
+  tick();
 }
 
 function baseKey(demo) { return demo ? 'examples' : 'approved'; }
@@ -127,9 +162,19 @@ function recordPrice(quoted, item) {
   quoted.set(item.id, { price: item.price, name: item.name.es });
 }
 
-function install(next) {
+function install(next, detailId = null) {
   listenForListings();
-  if (!next.demo && retired.size) next = { ...next, stands: next.stands.filter(s => !retired.has(s.id)) };
+  if (!next.demo && retired.size) {
+    // An old in-flight request cannot resurrect a withdrawal. Only a subsequent
+    // public feed can confirm that an owner reactivated the same business.
+    next = { ...next, stands: next.stands.filter(stand => {
+      const removedAt = retired.get(stand.id);
+      if (removedAt === undefined) return true;
+      if (detailId || next.offline || run <= removedAt) return false;
+      retired.delete(stand.id);
+      return true;
+    }) };
+  }
   if (!route.demo && !next.offline) {
     const available = new Set(next.stands.map(s => baseKey(false) + '.' + s.id));
     for (const key of baskets.keys()) {
@@ -142,7 +187,11 @@ function install(next) {
   feed = simulated(baseFeed, changes);
   favorites = new Set(storageRead(savedKey()).filter(s => typeof s === 'string'));
   if (changed) lastPulse = '';
-  lastRefresh = Date.now();
+  if (detailId) lastDetail = { id: detailId, at: Date.now() };
+  else {
+    lastDetail = null;
+    lastRefresh = Date.now();
+  }
 }
 
 function commitDemo(id, patch) {
@@ -156,16 +205,16 @@ function commitDemo(id, patch) {
   feed = simulated(baseFeed, changes);
 }
 
-function forgetStand(id, notify = true) {
-  retired.add(id);
-  if (notify) updates?.postMessage({ removed: id });
+function forgetStand(id) {
+  retired.set(id, run);
   if (!baseFeed || baseFeed.demo) return;
+  if (route.stand === id) actionVersion++;
   baseFeed = { ...baseFeed, stands: baseFeed.stands.filter(s => s.id !== id) };
   feed = baseFeed;
   baskets.delete(baseKey(false) + '.' + id);
   favorites.delete(id);
   storageWrite(savedKey(), [...favorites]);
-  if (!route.owner && !route.counter) {
+  if (browsing()) {
     if (modalVisible() && route.stand === id) close();
     repaintPage();
   }
@@ -178,8 +227,9 @@ function counterLink() {
 
 async function loadPage() {
   const started = ++run;
+  loadingPage = started;
   // Remove old controls before switching between public and local-only data.
-  header.replaceChildren(brand(), languageChoice());
+  header.replaceChildren(brand(), shopLink(), languageChoice());
   main.replaceChildren(el('div', 'entry', el('p', { role: 'status', class: 'lead' },
     t('Cargando el barrio…', 'Loading the neighborhood…')), counterLink()));
   footer.replaceChildren();
@@ -195,34 +245,75 @@ async function loadPage() {
     render();
   } catch {
     if (started !== run) return;
-    header.replaceChildren(brand(), languageChoice());
+    feed = baseFeed = null;
+    header.replaceChildren(brand(), shopLink(), languageChoice());
     main.replaceChildren(el('div', 'entry narrow',
       title(t('No pudimos cargar el barrio', 'Could not load the neighborhood')),
       el('p', 'muted', t('Para revisar negocios y horarios necesitas internet. Mientras tanto, usa Al pedir con los precios del puesto.',
         'You need internet for listings and hours. You can still use the counter with prices from the sign.')),
       el('div', 'actions', button('button primary', t('Reintentar', 'Retry'), () => location.reload(), 'refresh')),
       counterLink(), phrases()));
+  } finally {
+    if (loadingPage === started) loadingPage = null;
   }
 }
 
-async function reload(announce = false) {
-  if (!feed || route.counter) return;
+function visibleStand() {
+  return !route.demo && !feed?.demo && feed?.stands.some(s => s.id === route.stand)
+    ? route.stand : null;
+}
+
+function checkedAt(id) {
+  return id && lastDetail?.id === id ? lastDetail.at : lastRefresh;
+}
+
+function browsing() {
+  return !!feed && loadingPage !== run && !route.counter && !route.owner && !route.manage;
+}
+
+// Coalesce timer checks for the same page. A confirmed owner edit always gets
+// a fresh read, even when a request started before the edit is still pending.
+function reload(announce = false, force = false) {
+  if (!browsing()) return Promise.resolve(false);
+  const id = visibleStand();
+  if (!force && refreshing?.run === run && refreshing.id === id) return refreshing.promise;
   const request = ++run;
+  pendingRefresh = false;
+  const promise = refreshFeed(request, id, announce).finally(() => {
+    if (refreshing?.run === request) refreshing = null;
+  });
+  refreshing = { run: request, id, promise };
+  return promise;
+}
+
+async function refreshFeed(request, id, announce) {
   const prev = JSON.stringify(feed);
   try {
-    const result = await api.loadFeed(route.demo);
-    if (request !== run || (route.demo && !result.demo)) return;
-    install(result);
+    if (id) {
+      const result = await api.loadStand(id);
+      if (request !== run || retired.has(id)) return false;
+      if (!result) {
+        forgetStand(id);
+        return false;
+      }
+      install({ ...baseFeed, offline: false,
+        stands: baseFeed.stands.map(row => row.id === id ? result : row) }, id);
+    } else {
+      const result = await api.loadFeed(route.demo);
+      if (request !== run || (route.demo && !result.demo)) return false;
+      install(result);
+    }
   } catch {
-    if (request !== run) return;
-    install({ ...baseFeed, offline: true });
+    if (request !== run) return false;
+    install({ ...baseFeed, offline: true }, id);
   }
   const changed = JSON.stringify(feed) !== prev;
-  if (!route.owner && (changed || announce)) repaintPage();
+  if (changed || announce || lastMenu !== selectedMenu(feed, route.stand)) repaintPage();
   if (announce) {
     toast(feed.offline ? t('Sin conexión', 'Offline') : feed.demo
       ? t('Ejemplos actualizados', 'Examples refreshed') : t('Lista actualizada', 'List refreshed'));
   }
+  return !feed.offline && !feed.demo;
 }
 
 function brand() {
@@ -245,12 +336,9 @@ function shell() {
   const saved = link({ saved: !route.saved }, 'nav-link save-nav',
     icon('heart', 20, route.saved), el('span', 'nav-text', t('Guardados', 'Saved')));
   saved.setAttribute('aria-label', route.saved ? t('Ver todos', 'Show all') : t('Guardados', 'Saved'));
-  const shop = link({ owner: true, demo: false }, 'nav-link shop-nav',
-    icon('store'), el('span', 'nav-text', t('Mi negocio', 'My business')));
-  shop.setAttribute('aria-label', t('Mi negocio', 'My business'));
   header.replaceChildren(brand(), el('nav', { 'aria-label': t('Principal', 'Main') },
     link({ welcome: true }, 'nav-link welcome-nav', icon('moon', 19), t('Primera noche', 'First night')),
-    saved, shop, languageChoice()));
+    saved, shopLink(), languageChoice()));
   const banners = [];
   if (!route.counter && feed.demo && (!route.owner || route.demo)) {
     const practice = !route.owner && link({ owner: true, demo: true, sample: route.stand }, 'inline',
@@ -276,7 +364,9 @@ function shell() {
       el('span', 'footer-brand', 'Hola Local · Selvanova'),
       link({ counter: true }, 'text-button', t('Al pedir', 'At the counter')),
       link({ welcome: true }, 'text-button', t('Primera noche', 'First night')),
-      link({ owner: true, demo: false }, 'text-button', t('Mi negocio', 'My business')),
+      managementLink('text-button', t('Gestionar mi negocio', 'Manage my business')),
+      el('a', { class: 'text-button', href: './menu.html?lang=' + lang },
+        t('Crear menú gratis', 'Free menu maker')),
       link({ owner: true, demo: true }, 'text-button', t('Probar con ejemplos', 'Try examples')),
       button('text-button', t('Cómo funciona', 'How it works'), guideInfo),
       button('text-button', t('Privacidad', 'Privacy'), privacy)));
@@ -292,7 +382,10 @@ function guideInfo() {
       'Listings are free. Confirmed open places come first. Places with the same availability take turns appearing first each day.')),
     el('p', '', t('¿Falta un puesto? Abre Al pedir para armar tu tarjeta en español con los precios del letrero.',
       'At an unlisted stand? Open At the counter and use the prices on its sign to build a Spanish order card.')),
-    counterLink()));
+    counterLink(),
+    el('p', '', t('¿Tienes un negocio? Activa tu ficha en persona con el QR de invitación y un código de seis dígitos. No necesitas correo.',
+      'Run a business? Activate your listing in person with an invitation QR and a six-digit code. No email needed.')),
+    managementLink('button quiet', t('Gestionar mi negocio', 'Manage my business'), icon('store'))));
 }
 
 function privacy() {
@@ -307,10 +400,12 @@ function privacy() {
       'A shared link opens the tool without your order. Confirm prices at the stand. We do not process orders or payments.')),
     el('p', '', t('Vercel aloja la página y Supabase proporciona el menú y el acceso a negocios. Pueden registrar datos técnicos de la solicitud, como la dirección IP. No usamos publicidad ni rastreadores de terceros.',
       'Vercel hosts the page. Supabase provides the listing feed and owner sign-in. These providers may log technical information such as an IP address. We use no advertising or third-party tracking.')),
-    el('p', '', t('Al abrir Mapas o WhatsApp, se aplican sus políticas. WhatsApp recibe el texto como borrador y tú decides si lo envías.',
-      'Opening Maps or WhatsApp is subject to their policies. WhatsApp receives a draft and you choose whether to send it.')),
-    el('p', '', t('Los negocios autorizados pueden descargar o retirar su ficha desde Mi negocio. Para eliminar favoritos y pruebas en este navegador, borra los datos del sitio. Al cerrar la página se termina el acceso local al panel.',
-      'Approved owners can export or unlist through My business. To remove favorites and practice changes in this browser, clear site data. Closing the page ends local access to the owner panel.'))));
+    el('p', '', t('Mapas, WhatsApp, Uber Eats y Rappi aplican sus propias políticas cuando los abres. WhatsApp recibe un borrador y tú eliges si lo envías. Las apps de entrega reciben solo el enlace del restaurante, sin tu selección ni tu presupuesto.',
+      'Maps, WhatsApp, Uber Eats and Rappi apply their own policies when you open them. WhatsApp receives a draft and you decide whether to send it. Delivery apps open the restaurant link without your selection or budget.')),
+    el('p', '', t('La activación en persona usa un QR de invitación y un código, sin correo. En Mi negocio puedes cambiar o retirar tu ficha y cerrar sesión. Si eliges recordar este dispositivo, tu sesión puede durar 30 días. Cierra sesión en equipos compartidos.',
+      'In-person activation uses an invitation QR and code, with no email. In My business you can update or unlist your business and sign out. If you choose to remember this device, access can last 30 days. Sign out on shared devices.')),
+    el('p', '', t('Para eliminar favoritos y pruebas de este navegador, borra los datos del sitio.',
+      'Clear site data to remove favorites and practice changes from this browser.'))));
 }
 
 function back(to = {}) {
@@ -333,11 +428,10 @@ function render(jump = true) {
     pageTitle(heading);
     main.replaceChildren(el('div', 'bar', back(),
       shareTools(href({ counter: true }), heading + ' · Hola Local')), counterPage());
-  } else if (route.owner) {
-    pageTitle(t('Mi negocio', 'My business'));
+  } else if (route.owner && route.demo) {
+    pageTitle(t('Modo de prueba', 'Practice mode'));
     main.replaceChildren(back(), ownerPage({
-      api, feed: baseFeed, sandbox: route.demo, changes, link, commitDemo, forgetStand,
-      reload: () => { updates?.postMessage({ refresh: true }); return reload(); },
+      feed: baseFeed, changes, link, commitDemo, managementLink,
       sample: route.sample, selectSample: id => {
         route.sample = id;
         history.replaceState({}, '', href(route));
@@ -525,13 +619,18 @@ function homePage() {
       el('p', '', t('Cómo pagar, pedir en español y encontrar otra opción.',
         'How to pay, order in Spanish and find a backup.'))),
     link({ welcome: true }, 'button quiet', t('Mi primera noche', 'My first night'), icon('right')));
+  const business = !route.saved && el('section', 'business-invite',
+    el('div', '', title(t('¿Tienes un negocio?', 'Run a local business?'), 'h2'),
+      el('p', 'muted', t('Activa tu ficha gratis en persona con un QR y un código. Después puedes cambiar precios, horarios y disponibilidad desde tu teléfono.',
+        'Activate a free listing in person with a QR and code. Then update prices, hours and availability from your phone.'))),
+    managementLink('button primary', icon('store'), t('Gestionar mi negocio', 'Manage my business')));
   const caption = el('div', 'catalogue-note',
     el('small', '', t('Precios en pesos mexicanos. Horarios de Playa del Carmen.',
       'Prices in Mexican pesos. Times in Playa del Carmen.')),
     // A temporary fallback to examples should never lock a shared guide to demo mode.
     shareTools(href(), t('Selvanova en Hola Local', 'Selvanova on Hola Local')));
   refreshCards();
-  main.replaceChildren(...[route.saved && back(), intro, tools, status, count, grid, caption, firstNight].filter(Boolean));
+  main.replaceChildren(...[route.saved && back(), intro, tools, status, count, grid, caption, firstNight, business].filter(Boolean));
 }
 
 function setBudget(people, limit) {
@@ -663,6 +762,88 @@ function statusDetail(status) {
     t(' · Hora local', ' · Local time');
 }
 
+// Check the exact listing before leaving this page, including the destination
+// and the prices and availability shown on the customer's screen.
+async function checkedAction(control, stand, runAction, contact = false) {
+  if (!control.isConnected || control.disabled || route.stand !== stand.id) return;
+  const id = stand.id;
+  if (!feed.demo && !api.isCurrent(stand)) return forgetStand(id);
+  const screen = selectedMenu(feed, id);
+  if (!screen || screen !== lastMenu) {
+    repaintPage();
+    toast(t('El menú cambió. Revisa tu selección.', 'The menu changed. Check your selection.'));
+    return;
+  }
+  if (!contact && (feed.demo || feed.offline || Date.now() - checkedAt(id) < 4000)) {
+    runAction(stand);
+    return;
+  }
+  if (feed.demo || feed.offline || navigator.onLine === false) return;
+  const token = ++actionVersion;
+  const sheet = control.closest('dialog');
+  const previous = [...control.childNodes];
+  control.disabled = true;
+  control.setAttribute('aria-busy', 'true');
+  control.textContent = t('Verificando…', 'Checking…');
+  let verified;
+  try { verified = await reload(false, contact); }
+  finally {
+    control.disabled = false;
+    control.removeAttribute('aria-busy');
+    control.replaceChildren(...previous);
+  }
+  if (!verified || token !== actionVersion || document.hidden || visibleStand() !== id || navigator.onLine === false) return;
+  const fresh = feed.stands.find(row => row.id === id);
+  if (!fresh || !api.isCurrent(fresh) || selectedMenu(feed, id) !== screen) {
+    toast(t('La ficha cambió. Revisa los datos antes de continuar.',
+      'The listing changed. Review the details before continuing.'));
+    return;
+  }
+  if (!control.isConnected || (sheet && !sheet.open)) return;
+  runAction(fresh);
+}
+
+function whatsappButton(cls, label, stand, message) {
+  const initial = whatsappLink(stand, feed, message);
+  if (!initial) return null;
+  // Keep the recipient and draft out of links, including the long-press menu.
+  // Same-tab navigation works after an async check without opening a blank popup.
+  return button(cls + ' whatsapp-draft', label, event => checkedAction(event.currentTarget, stand, fresh => {
+    const verified = whatsappLink(fresh, feed, message);
+    if (verified && verified === initial) location.assign(verified);
+  }, true), 'chat');
+}
+
+function deliveryOptions(stand) {
+  if (feed.demo || feed.offline || !api.isCurrent(stand) || !['food', 'treat'].includes(stand.kind)) return null;
+  const buttons = [];
+  for (const [kind, provider] of [['uberEats', 'Uber Eats'], ['rappi', 'Rappi']]) {
+    const initial = cleanDelivery(stand.channels?.[kind], kind);
+    if (!initial) continue;
+    buttons.push(button('button quiet delivery-option', provider, event =>
+      checkedAction(event.currentTarget, stand, fresh => {
+        const url = cleanDelivery(fresh.channels?.[kind], kind);
+        if (url && url === initial) location.assign(url);
+      }, true), 'up', { 'data-delivery': kind, 'aria-label': t('Abrir en ', 'Open on ') + provider }));
+  }
+  return !buttons.length ? null : el('section', 'delivery-options',
+    title(t('A domicilio', 'Delivery'), 'h2'),
+    el('p', 'muted', t('Cada app maneja precios, cargos y disponibilidad. Tu selección de aquí no se transfiere.',
+      'Each app sets its own prices, fees and availability. Your selection here stays separate.')),
+    el('div', 'actions', buttons));
+}
+
+function pickupMessage(stand, cart) {
+  const laundry = stand.kind === 'laundry';
+  return [stand.name,
+    laundry ? 'Hola, ¿tienen disponibles estos servicios?' : 'Hola, ¿tienen lo siguiente para recoger?',
+    ...cart.lines.map(line => line.amount + ' × ' + line.item.name.es + ' · ' + money(line.subtotal)),
+    'Total estimado ' + money(cart.total) + ' MXN.',
+    laundry ? '¿Me confirma el total y cuándo podría recoger mi ropa? ¡Gracias!' :
+      '¿Me confirma el total y a qué hora podría pasar a recogerlo? ¡Gracias!'
+  ].join('\n');
+}
+
 function standPage(stand) {
   pageTitle(stand.name);
   const status = statusOf(stand, feed);
@@ -670,8 +851,9 @@ function standPage(stand) {
   const service = stand.kind === 'laundry';
   const url = href({ stand: stand.id, demo: feed.demo });
   const directions = directionsLink(stand, feed);
-  const waText = 'Hola, ¿me podría confirmar si están atendiendo y dónde se encuentran? ¡Gracias!';
-  const wa = whatsappLink(stand, feed, waText);
+  const waText = service ? 'Hola, ¿me confirma su horario, ubicación y precios de lavandería? ¡Gracias!' :
+    'Hola, ¿aceptan pedidos para recoger? ¿Me confirma dónde están y si puedo consultar el total por aquí? ¡Gracias!';
+  const wa = whatsappButton('button quiet', t('Consultar por WhatsApp', 'Ask on WhatsApp'), stand, waText);
   const controls = el('div', 'bar', back(),
     shareTools(url, stand.name + t(' en Hola Local', ' on Hola Local')));
   const now = Date.now(), today = playaDay(now);
@@ -696,7 +878,8 @@ function standPage(stand) {
         el('li', '', icon(symbol, 19), text))),
       (directions || wa) && el('div', 'actions',
         directions && externalLink('button quiet', directions, icon('pin'), t('Cómo llegar', 'Directions')),
-        wa && externalLink('button quiet', wa, icon('chat'), t('Consultar por WhatsApp', 'Ask on WhatsApp')))));
+        wa),
+      deliveryOptions(stand)));
 
   const list = el('div', 'menu-list');
   const orderBar = el('div', 'order-bar');
@@ -758,7 +941,7 @@ function standPage(stand) {
       ? (diff < 0 ? money(-diff) + t(' de más', ' over budget') : money(diff) + t(' libres', ' left'))
       : t('Estimado', 'Estimate');
     const review = button('button primary', revised.length ? t('Revisar cambios', 'Review changes') :
-      t('Mostrar en español', 'Show in Spanish'), () => counterSheet(stand), 'menu');
+      t('Mostrar en español', 'Show in Spanish'), event => checkedAction(event.currentTarget, stand, counterSheet), 'menu');
     orderBar.append(el('div', 'order-ready',
       el('div', '', el('strong', '', money(totals.total) + ' MXN'),
         el('small', revised.length || diff < 0 ? 'caution' : 'muted',
@@ -831,6 +1014,9 @@ function counterSheet(stand) {
   const actions = el('div', 'actions');
   const body = el('div', 'stack',
     feed.demo && el('p', { class: 'sample-order', lang: 'es-MX' }, 'Ejemplo · Sin pedidos reales'),
+    !feed.demo && feed.offline && el('p', 'caution',
+      t('Sin conexión. Confirma precios y disponibilidad en el puesto.',
+        'Offline. Check prices and availability at the stand.')),
     handoff,
     !service && el('label', 'takeaway', takeaway, t('Para llevar', 'To go')),
     el('p', 'muted', t('Muestra esta tarjeta. Confirma el precio con el negocio. No se ha enviado nada.',
@@ -838,7 +1024,8 @@ function counterSheet(stand) {
     actions, button('text-button', t('Cambiar cantidades', 'Edit quantities'), close, 'back'));
   function refresh() {
     const text = spanishMessage(stand, cart, takeaway.checked, feed.demo);
-    const wa = whatsappLink(stand, feed, text);
+    const wa = whatsappButton('button primary', t('Borrador en WhatsApp', 'WhatsApp draft'),
+      stand, pickupMessage(stand, cart));
     handoff.replaceChildren(el('div', { class: 'ticket', lang: 'es-MX' },
       label(stand.name),
       el('p', 'counter-heading', service ? 'Hola, ¿me confirma estos servicios?' :
@@ -849,9 +1036,11 @@ function counterSheet(stand) {
         el('strong', '', money(cart.total) + ' MXN')),
       el('p', '', '¿Me confirma disponibilidad y precio? ¡Gracias!')));
     actions.replaceChildren(button('button quiet', t('Copiar', 'Copy'),
-      () => copy(text, t('Texto copiado', 'Text copied')), 'copy'));
-    if (wa) actions.append(externalLink('button primary', wa, icon('chat'),
-      t('Borrador en WhatsApp', 'WhatsApp draft')));
+      event => checkedAction(event.currentTarget, stand,
+        () => copy(text, t('Texto copiado', 'Text copied'))), 'copy'));
+    if (wa) actions.append(wa,
+      el('small', 'muted whatsapp-note', t('WhatsApp abre un borrador para confirmar el total y la hora de recogida. Tú decides si lo envías.',
+        'WhatsApp opens a draft asking for the total and pickup time. You decide whether to send it.')));
   }
   takeaway.addEventListener('change', refresh);
   refresh();
@@ -868,24 +1057,36 @@ function pulse() {
 }
 
 function tick() {
-  if (!feed || document.hidden || route.owner || route.counter) return;
-  document.querySelectorAll('[data-clock]').forEach(el => { el.textContent = localClock(Date.now()); });
-  if (lastPulse !== pulse()) repaintPage();
-  if (!route.demo && Date.now() - lastRefresh > 60_000) {
-    lastRefresh = Date.now();
-    reload();
+  if (!browsing() || document.hidden) return;
+  const now = Date.now();
+  if (!feed.demo) for (const stand of feed.stands) {
+    if (!api.isCurrent(stand)) forgetStand(stand.id);
   }
+  document.querySelectorAll('[data-clock]').forEach(el => { el.textContent = localClock(now); });
+  if (lastPulse !== pulse()) repaintPage();
+  if (route.demo || navigator.onLine === false) return;
+  const id = visibleStand();
+  const age = now - checkedAt(id);
+  if (pendingRefresh || age < 0 || age >= (id ? 15_000 : 60_000)) reload(false, pendingRefresh);
 }
 
 window.addEventListener('popstate', routeChanged);
-window.addEventListener('online', () => { if (!route.owner && !route.counter) reload(); });
+function resume() {
+  if (!browsing() || route.demo) return;
+  pendingRefresh = true;
+  tick();
+}
+window.addEventListener('online', resume);
+window.addEventListener('pageshow', event => { if (event.persisted) resume(); });
 window.addEventListener('offline', () => {
-  if (!feed || route.owner || route.counter) return;
+  if (!browsing()) return;
+  actionVersion++;
+  run++;
   feed = { ...feed, offline: true };
   repaintPage();
 });
 window.addEventListener('storage', event => {
-  if (!feed || route.owner || route.counter) return;
+  if (!browsing()) return;
   if (event.key === 'hola-local.samples' && feed.demo) {
     changes = readSamples();
     feed = simulated(baseFeed, changes);
@@ -895,7 +1096,13 @@ window.addEventListener('storage', event => {
     repaintPage();
   }
 });
-document.addEventListener('visibilitychange', tick);
-setInterval(tick, 15_000);
-if (route.counter) render();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { actionVersion++; return; }
+  const id = visibleStand();
+  if (id && Date.now() - checkedAt(id) >= 5000) pendingRefresh = true;
+  tick();
+});
+setInterval(tick, 5000);
+if (route.manage) openManagement();
+else if (route.counter) render();
 else loadPage();
