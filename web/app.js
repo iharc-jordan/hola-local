@@ -537,7 +537,7 @@ function budgetSheet() {
   let people = filters.budget?.people || 2;
   const amount = el('input', { type: 'text', inputmode: 'numeric', pattern: '[0-9]{1,5}',
     'aria-label': t('Presupuesto total en pesos', 'Total budget in pesos'),
-    maxlength: 5, required: true, value: filters.budget?.limit || 200 });
+    maxlength: 24, required: true, value: filters.budget?.limit || 200 });
   const counter = el('span', 'budget-stepper');
   const labelPeople = t('Personas', 'People');
   const breakdown = el('div', { class: 'budget-breakdown', 'aria-live': 'polite' });

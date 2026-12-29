@@ -308,9 +308,9 @@ dialog::backdrop { background: #0c2321a6 }
 .count-line, .budget-breakdown, .amounts { display: flex; align-items: center; justify-content: space-between; gap: .75rem }
 .count-line { font-weight: 680; padding-top: .3rem }
 .money-input { display: flex; align-items: center; gap: .45rem; background: var(--white); border: 1px solid #b7bdb1; border-radius: 12px; padding-inline: .95rem; font-size: 1.3rem }
-.money-input input[type=text] { border: none; background: transparent; border-radius: 0; font-weight: 740; font-size: 1.3rem; padding-inline: 0; outline: none }
+.money-input input[type=text] { flex: 1 1 0; min-width: 0; width: auto; border: none; background: transparent; border-radius: 0; font-weight: 740; font-size: 1.3rem; padding-inline: 0; outline: none }
 .money-input:focus-within { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue) }
-.money-input span { font-size: .9rem; color: var(--muted) }
+.money-input span { flex: 0 0 auto; white-space: nowrap; font-size: .9rem; color: var(--muted) }
 .amount-chip { flex: 1; font-size: .95rem; border: 1px solid var(--rule); border-radius: 30px; background: var(--white) }
 .amount-chip[aria-pressed=true] { background: var(--pale); border-color: #9c7627 }
 .budget-breakdown { color: var(--green); padding-block: .45rem; font-size: .98rem }
