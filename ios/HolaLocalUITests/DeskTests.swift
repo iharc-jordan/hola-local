@@ -37,8 +37,12 @@ final class DeskTests: XCTestCase {
         if done.exists && done.isHittable { done.tap() }
     }
 
-    func testOrganizerConsentAndPrivateHandoff() {
+    func testOrganizerConsentAndPrivateHandoff() async throws {
+        #if HOLA_SQL_CHECK
+        let app=start("en-merchant-organizer-sql")
+        #else
         let app=start("en-merchant-organizer")
+        #endif
         tap("organizer-new",app)
         enter("Test Stand","setup-name",app)
         tap("setup-next",app)
@@ -64,9 +68,35 @@ final class DeskTests: XCTestCase {
         if !issued { recordScreen("handoff") }
         XCTAssertTrue(issued)
         XCTAssertFalse(app.staticTexts["organizer-pin"].exists)
+        #if HOLA_SQL_CHECK
+        // Read only this fictional QR from the display, not the app's model.
+        let scan = app.images["organizer-owner-qr"].firstMatch.screenshot().pngRepresentation
+        #endif
         tap("organizer-show-pin",app)
         XCTAssertTrue(app.staticTexts["organizer-pin"].waitForExistence(timeout:8))
         XCTAssertFalse(app.images["organizer-public-qr"].exists)
+        #if HOLA_SQL_CHECK
+        XCTAssertFalse(app.images["organizer-owner-qr"].exists)
+        let spoken = app.staticTexts["organizer-pin"].firstMatch.label
+        let scanner = URL(string: "http://127.0.0.1:46907/scan")!
+        var request = URLRequest(url: scanner, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 50)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("simulator", forHTTPHeaderField: "x-hola-check")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "image": scan.base64EncodedString(), "pin": spoken
+        ])
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let (_, response) = try await session.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, "Mobile web handoff failed")
+        let completed = app.descendants(matching: .any)["organizer-business-name"].firstMatch
+        let refreshed = completed.waitForExistence(timeout: 22)
+        if !refreshed { recordScreen("after-browser-claim") }
+        XCTAssertTrue(refreshed, "Organizer should see who claimed the stand")
+        if refreshed { XCTAssertTrue(completed.label.contains("Test Stand")) }
+        XCTAssertFalse(app.images["organizer-public-qr"].exists)
+        #endif
     }
 
     func testWeekIsAvailableBeforeOpeningTheTill() {

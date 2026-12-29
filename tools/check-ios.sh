@@ -38,7 +38,14 @@ if [[ "$CHECK_LEVEL" == large-type ]]; then
   xcrun simctl ui "$phone" content_size extra-extra-extra-large
 fi
 if [[ "$CHECK_LEVEL" == full ]]; then
-  # The local register test has no signing inputs or remote credentials.
+  # Use the clean runner's browser in a disposable context. On an image
+  # without Chrome, install only the pinned Playwright Chromium shell.
+  if [[ "${GITHUB_ACTIONS:-}" == true && -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]]; then
+    export HOLA_RUNNER_CHROME=1
+  else
+    node supabase/tests/node_modules/playwright-core/cli.js install chromium --only-shell
+  fi
+  # Neither of these tests uses signing inputs or remote credentials.
   register_log="$RUNNER_TEMP/register-check.log"
   HOLA_PHONE_CHECK=1 node supabase/tests/phone-register.mjs >"$register_log" 2>&1 &
   register_pid=$!
@@ -70,6 +77,7 @@ if [[ "$CHECK_LEVEL" == full ]]; then
     exit 1
   }
   grep -E "Test Case|Executed [[:digit:]]+ test|TEST SUCCEEDED" "$RUNNER_TEMP/ui.log"
+  grep -F 'iPhone QR verified in the mobile web owner desk' "$register_log" || { tail -24 "$register_log"; exit 1; }
   grep -F 'Register verified from opening to weekly report' "$register_log" || { tail -20 "$register_log"; exit 1; }
   stop_register
   trap - EXIT

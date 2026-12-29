@@ -108,11 +108,13 @@ final class DeskService: ObservableObject {
         let action = body["action"] as? String ?? ""
         #if DEBUG && targetEnvironment(simulator)
         #if HOLA_SQL_CHECK
-        if ProcessInfo.processInfo.environment["HOLA_SCENE"] == "en-merchant-owner-sql" {
-            // Only the local test register can receive these two operations.
-            // This branch has no access to native sessions, passwords or Auth.
-            guard ["me","book"].contains(action),
-                  let local = URL(string:"http://127.0.0.1:46907/register") else { throw failed("invalid") }
+        let scene = ProcessInfo.processInfo.environment["HOLA_SCENE"]
+        let organizer = scene == "en-merchant-organizer-sql"
+        if organizer || scene == "en-merchant-owner-sql" {
+            // Test data only. Neither route receives a native session, password or Auth key.
+            let path = organizer ? "organizer" : "register"
+            guard action == "me" || action == (organizer ? "issue" : "book"),
+                  let local = URL(string:"http://127.0.0.1:46907/\(path)") else { throw failed("invalid") }
             var input = URLRequest(url:local)
             input.httpMethod = "POST"
             input.setValue("application/json", forHTTPHeaderField:"Content-Type")

@@ -6,10 +6,11 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mock } from 'node:test';
 import { memoryDesk } from './desk-fixture.mjs';
+import { claimFromScreen } from './owner-browser.mjs';
 
 assert.equal(process.env.HOLA_PHONE_CHECK, '1', 'Start only through the isolated iPhone test');
 const after = [];
-const { call, organizer, feed } = await memoryDesk({ mock, after: fn => after.push(fn) });
+const { call, organizer, feed, handle } = await memoryDesk({ mock, after: fn => after.push(fn) });
 const op = await organizer(true);
 const copy = (es, en = es) => ({ es, en });
 const profile = {
@@ -69,29 +70,57 @@ async function perform(body) {
   return result;
 }
 
+// The organizer in this test starts empty. Its new owner and the separate
+// register fixture must never be able to see one another's accounts.
+const host = await organizer(true);
+let issued, claimed = false;
+async function fromPhone(path, body) {
+  if (path === '/register') return perform(body);
+  if (path === '/organizer') {
+    assert.ok(['me', 'issue'].includes(body.action));
+    const outgoing = await call(body, host);
+    if (body.action === 'issue') {
+      assert.ok(!issued && outgoing.profile.name === 'Test Stand');
+      assert.equal(outgoing.profile.items[0].price, 25);
+      assert.deepEqual(await feed(), []);
+      issued = outgoing;
+    }
+    assert.ok(!outgoing._session && !outgoing.recovery);
+    return outgoing;
+  }
+  assert.ok(path === '/scan' && issued && !claimed);
+  await claimFromScreen(body, issued, handle);
+  const status = await call({ action: 'me' }, host);
+  assert.ok(!status.pending.length && status.businesses.some(b => b.id === issued.id));
+  assert.deepEqual(await feed(), []);
+  claimed = true;
+  console.log('iPhone QR verified in the mobile web owner desk');
+  return { ok: true };
+}
+
 let pending = Promise.resolve();
 const server = createServer(async (req, res) => {
   try {
     assert.equal(req.method, 'POST');
-    assert.equal(req.url, '/register');
+    assert.ok(['/register', '/organizer', '/scan'].includes(req.url));
     assert.equal(req.headers['x-hola-check'], 'simulator');
     assert.ok(!req.headers.cookie && !req.headers.authorization && !req.headers['x-hola-session']);
     let json = '';
     for await (const chunk of req) {
       json += chunk;
-      assert.ok(json.length < 8192);
+      assert.ok(json.length < (req.url === '/scan' ? 2_800_000 : 8192));
     }
     const body = JSON.parse(json);
     // The in-memory test adapter uses a single PostgreSQL connection.
-    const task = pending.then(() => perform(body));
+    const task = pending.then(() => fromPhone(req.url, body));
     pending = task.catch(() => {});
     const result = await task;
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(result));
-    console.log('Accepted', body.action, body.op || '');
+    console.log('Accepted', req.url, body.action || 'scan', body.op || '');
   } catch (error) {
     console.error('Unexpected simulator request or database result', error.name,
-      String(error.stack).split('\n').filter(line => line.includes('phone-register.mjs:'))[0]?.split('mjs:').pop());
+      String(error.stack).split('\n').filter(line => /phone-register\.mjs:|owner-browser\.mjs:/.test(line))[0]?.match(/[a-z-]+\.mjs:\d+:\d+/)?.[0]);
     res.writeHead(400, { 'Content-Type': 'application/json' });
     res.end('{"error":"invalid"}');
   }

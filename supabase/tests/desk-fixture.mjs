@@ -123,5 +123,5 @@ export async function memoryDesk(t) {
     await tx`set local role anon`;
     return (await tx`select to_jsonb(s) as stand from public.stands s order by id`).map(row => row.stand);
   });
-  return { call, organizer, feed, sql };
+  return { call, organizer, feed, sql, handle };
 }
