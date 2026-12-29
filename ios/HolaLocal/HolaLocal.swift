@@ -45,6 +45,7 @@ final class MarketStore: ObservableObject {
     @Published private(set) var samples: [Stand] = []
     @Published private(set) var hearts: Set<String> = []
     @Published private(set) var orders: [String: SavedOrder] = [:]
+    @Published private(set) var usuals: [CounterOrder] = []
     private var linkWaiting: URL?
     private var refreshTime = Date.distantPast
     private var sampleData = Data()
@@ -69,6 +70,7 @@ final class MarketStore: ObservableObject {
             samples = (try? Stand.examples(data, reference: now)) ?? []
         }
         hearts = Set(prefs.stringArray(forKey: "hearts") ?? [])
+        usuals = CounterOrder.stored(prefs.data(forKey: "personal-orders-v1"))
         if let data = prefs.data(forKey: "orders"), let saved = try? JSONDecoder().decode([String: SavedOrder].self, from: data) {
             orders = saved
         }
@@ -82,6 +84,11 @@ final class MarketStore: ObservableObject {
             if scene.contains("counter") { tab = .counter }
             if scene.contains("planner") { filter.budget = Budget() }
             if scene.contains("saved") { tab = .favorites; hearts = ["demo-sol", "demo-milpa"] }
+            if scene.contains("repeat") {
+                tab = .favorites
+                let line = OrderLine(id:UUID().uuidString,spanish:"Taco al pastor",quantity:2,price:35)
+                usuals = [CounterOrder(id:UUID(),name:"My taco stop",date:now,lines:[line],requests:["Sin cebolla, por favor."])]
+            }
             if scene.contains("merchant") { overlay = .business }
             if scene.contains("welcome") { overlay = .welcome }
         }
@@ -114,7 +121,25 @@ final class MarketStore: ObservableObject {
         if let data = try? JSONEncoder().encode(orders) { UserDefaults.standard.set(data, forKey: "orders") }
     }
 
+    func savePrivateOrder(_ order: CounterOrder) -> Bool {
+        guard order.valid else { return false }
+        var newList = usuals.filter { $0.id != order.id }
+        guard newList.count < CounterOrder.limit else { return false }
+        newList.insert(order, at: 0)
+        guard let data = try? JSONEncoder().encode(newList), data.count < 512_000 else { return false }
+        UserDefaults.standard.set(data, forKey: "personal-orders-v1")
+        usuals = newList
+        return true
+    }
+
+    func removePrivateOrder(_ id: UUID) {
+        usuals.removeAll { $0.id == id }
+        UserDefaults.standard.set(try? JSONEncoder().encode(usuals), forKey: "personal-orders-v1")
+    }
+
     func clearPersonalData() {
+        usuals.removeAll()
+        UserDefaults.standard.removeObject(forKey: "personal-orders-v1")
         hearts.removeAll()
         orders.removeAll()
         UserDefaults.standard.removeObject(forKey: "orders")
@@ -229,7 +254,7 @@ struct MarketRoot: View {
                 switch m.tab {
                 case .nearby: Neighborhood()
                 case .counter: CounterPage(draft: counter)
-                case .favorites: Favorites()
+                case .favorites: Favorites(draft: counter)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

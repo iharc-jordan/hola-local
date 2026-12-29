@@ -9,7 +9,7 @@ struct SampleEditor: View {
     @State private var itemID = ""
     @State private var price = ""
     @State private var offset = 1
-    @State private var type = "closed"
+    @State private var type = "clear"
     @State private var from = Date()
     @State private var to = Date()
     @State private var sampleDay = ""
@@ -115,7 +115,7 @@ struct SampleEditor: View {
         let date = Date()
         sampleDay = SpecialHours.date(date, offset:offset)
         let entry = stand.schedule(at: date).first { $0.day == sampleDay }
-        type = entry?.mode ?? "closed"
+        type = entry?.mode ?? "clear"
         func time(_ value: String) -> Date {
             let parts = value.split(separator:":").compactMap { Int($0) }
             guard parts.count == 2 else { return date }

@@ -66,6 +66,7 @@ final class NeighborhoodTests: XCTestCase {
     func testTomorrowHoursDoNotChangeCurrentAvailability() {
         let app = launch("en-merchant")
         tap("Hours", app)
+        tap("Closed", app)
         tap("apply-schedule", app)
         tap("preview-stand", app)
         XCTAssertTrue(app.staticTexts["Tomorrow · Closed"].waitForExistence(timeout: 9))
@@ -80,19 +81,33 @@ final class NeighborhoodTests: XCTestCase {
         XCTAssertTrue(price.waitForExistence(timeout: 6))
         price.tap()
         price.typeText("35")
-        if app.toolbars.buttons["Done"].firstMatch.isHittable { app.toolbars.buttons["Done"].firstMatch.tap() }
+        if app.toolbars.buttons["Done"].firstMatch.exists && app.toolbars.buttons["Done"].firstMatch.isHittable { app.toolbars.buttons["Done"].firstMatch.tap() }
         tap("add-custom", app)
         let cash = app.textFields["cash-on-hand"]
         XCTAssertTrue(cash.waitForExistence(timeout: 7))
         cash.tap()
         cash.typeText("100")
-        if app.toolbars.buttons["Done"].firstMatch.isHittable { app.toolbars.buttons["Done"].firstMatch.tap() }
+        if app.toolbars.buttons["Done"].firstMatch.exists && app.toolbars.buttons["Done"].firstMatch.isHittable { app.toolbars.buttons["Done"].firstMatch.tap() }
         XCTAssertTrue(app.staticTexts["$65 MXN change"].waitForExistence(timeout: 8))
         tap("manual-card", app)
         let card = app.descendants(matching: .any).matching(identifier: "order-card").firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 8))
         XCTAssertTrue(card.label.contains("Taco al pastor") && card.label.contains("Total estimado $35 MXN"))
         XCTAssertFalse(card.label.contains("$100") || card.label.contains("$65") || card.label.contains("EJEMPLO"))
+        tap("dismiss-sheet", app)
+        tap("save-counter", app)
+        tap("save-local-order", app)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Saved on this iPhone")).firstMatch.waitForExistence(timeout: 8))
+        app.terminate()
+        let reopened = launch("en-home", fresh: false)
+        tap("tab-2", reopened)
+        tap("review-personal", reopened)
+        XCTAssertTrue(reopened.textFields["check-price-0"].waitForExistence(timeout: 8))
+        XCTAssertFalse(reopened.buttons["manual-card"].exists)
+        tap("accept-prices", reopened)
+        XCTAssertTrue(reopened.buttons["manual-card"].waitForExistence(timeout: 9))
+        XCTAssertFalse(reopened.staticTexts["$65 MXN change"].exists)
+        XCTAssertTrue(reopened.staticTexts["$35 MXN"].exists)
     }
 
     func testVisitorCanUseOfflineCounter() {

@@ -123,6 +123,7 @@ struct Stand: Codable, Identifiable, Hashable {
         guard (isExample || (online && valid(at: now))), let stamp = updatedAt,
               let end = until, stamp <= now.addingTimeInterval(60), stamp < end,
               end > now, end.timeIntervalSince(stamp) <= 14401 else { return .unknown }
+        if status == .open && !items.isEmpty && items.allSatisfy({ unavailable.contains($0.id) }) { return .soldOut }
         return status
     }
 
@@ -136,12 +137,31 @@ struct Stand: Codable, Identifiable, Hashable {
         return items.filter { $0.meal && serves($0, at: now, online: online) }
     }
 
-    func displayItem(search: String = "", at now: Date, online: Bool) -> Product? {
-        let choices = kind == "food" ? items.filter { $0.meal } : items
-        let matches = choices.filter { item in
-            search.terms.contains { (item.name.es + " " + item.name.en).folded.contains($0) }
+    func displayItem(search: String = "", at now: Date, online: Bool, forCard: Bool = false) -> Product? {
+        let usual = kind == "food" ? items.filter { $0.meal } : items
+        let choices = forCard && !search.isEmpty ? items : usual
+        // Resolve the dish they asked for first. A sold-out or unaffordable item
+        // must not silently turn into a different dish with a similar name.
+        let terms = Set(search.terms)
+        var strongest = 0
+        var matches: [Product] = []
+        for item in choices {
+            let name = (item.name.es + " " + item.name.en).folded
+            let detail = (item.detail.es + " " + item.detail.en).folded
+            var score = 0
+            for term in terms {
+                if name.contains(term) { score += terms.count + 2 }
+                else if detail.contains(term) { score += terms.count + 1 }
+            }
+            if score > strongest { matches.removeAll(); strongest = score }
+            if score == strongest { matches.append(item) }
         }
-        return (matches.isEmpty ? choices : matches).filter { serves($0, at: now, online: online) }.min { $0.price < $1.price }
+        if strongest == 0 { matches = usual }
+        if let item = matches.filter({ serves($0, at: now, online: online) }).min(by: { $0.price < $1.price }) {
+            return item
+        }
+        return forCard && strongest > 0 && state(at:now, online:online) == .open ?
+            matches.min(by: { $0.price < $1.price }) : nil
     }
 
     func matches(_ query: String) -> Bool {
@@ -281,7 +301,7 @@ struct Picks: Equatable {
     }
 }
 
-struct OrderLine: Identifiable, Hashable {
+struct OrderLine: Identifiable, Hashable, Codable {
     let id: String
     let spanish: String
     let quantity: Int
@@ -321,10 +341,60 @@ struct Ticket: Equatable {
     }
 }
 
+// A private repeat order is a saved note, never a business listing. Deliberately
+// keep the cash amount, split, unsubmitted fields and any stand identifiers out.
+struct CounterOrder: Identifiable, Codable, Equatable {
+    static let limit = 8
+    let id: UUID
+    let name: String
+    let date: Date
+    let lines: [OrderLine]
+    let requests: [String]
+
+    var valid: Bool {
+        guard Self.validName(name, limit: 52), (1...30).contains(lines.count),
+              Set(lines.map(\.id)).count == lines.count, requests.count <= 4,
+              requests.allSatisfy({ Self.validName($0, limit: 75) }) else { return false }
+        return lines.allSatisfy { line in
+            UUID(uuidString: line.id) != nil && Self.validName(line.spanish, limit: 90) &&
+            (1...99_999).contains(line.price) && (1...24).contains(line.quantity)
+        }
+    }
+
+    static func validName(_ s: String, limit: Int) -> Bool {
+        s.count <= limit && s.utf8.count <= limit * 8 &&
+        s.rangeOfCharacter(from: .controlCharacters) == nil &&
+        s.rangeOfCharacter(from: .alphanumerics) != nil
+    }
+
+    static func stored(_ data: Data?) -> [CounterOrder] {
+        guard let data, data.count < 512_000,
+              let entries = try? JSONDecoder().decode([CounterOrder].self, from: data) else { return [] }
+        var seen: Set<UUID> = []
+        return Array(entries.filter { $0.valid && seen.insert($0.id).inserted }.prefix(limit))
+    }
+
+    func reviewed(_ prices: [String]) -> Ticket? {
+        guard valid, prices.count == lines.count else { return nil }
+        var result = [OrderLine]()
+        for (line, raw) in zip(lines, prices) {
+            guard let price = WholePesos.parse(raw) else { return nil }
+            result.append(OrderLine(id: line.id, spanish: line.spanish, quantity: line.quantity, price: price))
+        }
+        return Ticket(lines: result)
+    }
+}
+
 struct Configuration: Decodable {
     let site: URL
     let endpoint: URL
     let publishableKey: String
+
+    func menuTool(english: Bool) -> URL {
+        site.appendingPathComponent("menu.html").appending(queryItems: [
+            URLQueryItem(name: "lang", value: english ? "en" : "es")
+        ])
+    }
 
     func link(english: Bool, stand: Stand? = nil, welcome: Bool = false, owner: Bool = false, counter: Bool = false, demo: Bool = false) -> URL {
         var parts = URLComponents(url: site, resolvingAgainstBaseURL: false)!

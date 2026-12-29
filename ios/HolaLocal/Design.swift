@@ -147,11 +147,11 @@ struct SampleNotice: View {
             HStack(spacing: 7) {
                 Image(systemName: "sparkles")
                 Text(detail ? m.t("Ejemplo ficticio · Sin pedidos reales", "Fictional example · No real orders") :
-                        m.t("Ejemplos · Sin negocios publicados aquí", "Samples · No live listings here"))
+                        m.t("Ejemplos · Negocios y precios ficticios", "Samples · Fictional places and prices"))
                     .fixedSize(horizontal: false, vertical: true)
                 if m.demoOnly && !m.real.isEmpty {
                     Spacer()
-                    Button(m.t("Salir","Exit")) {
+                    Button(m.t("Salir del ejemplo","Exit samples")) {
                         m.go(.nearby)
                         m.demoOnly = false
                         m.filter = Picks()

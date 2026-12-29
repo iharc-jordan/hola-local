@@ -18,6 +18,12 @@ struct MerchantSheet: View {
                 SheetTop(heading: m.t("Mi negocio","My business"))
                 Text(m.t("Una actualización cambia tu menú y el enlace de tus clientes. Sin comisión.",
                          "Update your menu and the link customers use in one step. No commission."))
+                Link(destination: m.config.menuTool(english: m.en)) {
+                    LargeAction(label: m.t("Crear mi menú gratis","Make a free menu"),symbol:"menucard",tint:.mango)
+                }
+                Text(m.t("Guárdalo como imagen o imprímelo. Sin registro ni publicación automática.",
+                         "Keep an image or print a copy. No sign-up or automatic posting."))
+                    .font(.footnote).foregroundStyle(Color.slate)
                 Link(destination: m.config.link(english: m.en, owner: true)) {
                     LargeAction(label: m.t("Entrar como negocio","Owner sign-in"),symbol:"arrow.up.right.square")
                 }
@@ -243,8 +249,8 @@ struct AboutSheet: View {
                 Text(m.t("El horario especial es un plan. El aviso en vivo tiene prioridad y dura hasta cuatro horas. La hora es la de Playa. A los 30 días sin revisión, el menú deja de aparecer.",
                          "Special hours are a plan. Live updates take priority for up to four hours, in Playa time. We hide menus after 30 days without review."))
                 Text(m.t("Privacidad","Privacy")).font(.display(22))
-                Text(m.t("Explora sin cuenta ni ubicación. Guardados, combinaciones y preferencias se quedan en tu iPhone. El borrador manual dura solo mientras la app está abierta. No tramitamos pagos ni enviamos pedidos.",
-                         "Browse without an account or location permission. Saved places, combinations and preferences stay on this iPhone. The manual draft is kept in memory. We don’t process payments or send orders."))
+                Text(m.t("Explora sin cuenta ni ubicación. Tus favoritos y pedidos guardados se quedan en tu iPhone. Solo guardamos un pedido manual si lo pides. El efectivo y la división de la cuenta se borran al cerrar la app. No tramitamos pagos ni enviamos pedidos.",
+                         "Browse without an account or location permission. Saved places and orders stay on this iPhone. Counter orders are saved only when you ask. Cash and the split stay in memory only. We don’t process payments or send orders."))
                 Text(m.t("Consultamos el menú público en Supabase. Al abrir un enlace o el panel del negocio, el proveedor recibe tu solicitud. Cada proveedor puede registrar datos técnicos, como la dirección IP.",
                          "Menus load from Supabase. When you open a link or the owner page, the destination receives your request. Providers may log technical details such as IP addresses."))
                 Button { confirmation = true } label: {

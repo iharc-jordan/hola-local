@@ -43,7 +43,7 @@ struct Saying: Identifiable, Equatable {
 @MainActor
 final class CounterDraft: ObservableObject {
     struct Entry: Identifiable {
-        let id = UUID().uuidString
+        var id = UUID().uuidString
         let label: String
         var cost: Int
         var count: Int
@@ -56,11 +56,12 @@ final class CounterDraft: ObservableObject {
     @Published var cash = ""
     @Published var count = 1
     @Published var tab = 0
+    @Published var origin: UUID?
+    var hasChanges: Bool { !entries.isEmpty || !name.isEmpty || !price.isEmpty || !cash.isEmpty || count != 1 }
     var ticket: Ticket { Ticket(lines: entries.map { OrderLine(id: $0.id, spanish: $0.label, quantity: $0.count, price: $0.cost) }) }
     var notes: [String] { Saying.preferences.filter { preferences.contains($0.id) }.map(\.es) }
     var valid: Bool {
-        name.rangeOfCharacter(from: .alphanumerics) != nil &&
-        name.rangeOfCharacter(from: .controlCharacters) == nil &&
+        CounterOrder.validName(name, limit: 90) &&
         WholePesos.parse(price) != nil && entries.count < 30 && (1...24).contains(count)
     }
 
@@ -73,7 +74,16 @@ final class CounterDraft: ObservableObject {
         count = 1
     }
 
+    func start(_ ticket: Ticket, from order: CounterOrder) {
+        reset()
+        origin = order.id
+        entries = ticket.lines.map { Entry(id: $0.id, label: $0.spanish, cost: $0.price, count: $0.quantity) }
+        preferences = Set(order.requests).intersection(Saying.preferences.map(\.id))
+        tab = 1
+    }
+
     func reset() {
+        origin = nil
         name = ""; price = ""; cash = ""; count = 1; entries = []; preferences = []; people = 1
     }
 }
@@ -168,6 +178,12 @@ struct CounterPage: View {
     }
 
     @ViewBuilder var composer: some View {
+        if draft.entries.isEmpty && !m.usuals.isEmpty {
+            Button { focus = nil; m.go(.favorites) } label: {
+                Label(m.t("Ver mis pedidos guardados","My saved orders"), systemImage: "bookmark")
+                    .font(.headline).frame(minHeight: 44)
+            }
+        }
         if !draft.entries.isEmpty {
             VStack(alignment: .leading, spacing: 13) {
                 ForEach(draft.entries) { row in
@@ -183,6 +199,7 @@ struct CounterPage: View {
                                 draft.entries.remove(at: idx)
                                 if draft.entries.isEmpty {
                                     draft.cash = ""; draft.people = 1; draft.preferences.removeAll()
+                                    draft.origin = nil
                                 }
                             }
                             else { draft.entries[idx].count = value }
@@ -225,6 +242,7 @@ struct CounterPage: View {
                 Button { focus = nil; showing = true } label: {
                     LargeAction(label: m.t("Mostrar en español","Show in Spanish"),symbol:"text.bubble")
                 }.accessibilityIdentifier("manual-card")
+                SavePrivateOrder(draft: draft)
             }.padding(16).borderPaper()
         }
         VStack(alignment: .leading, spacing: 11) {

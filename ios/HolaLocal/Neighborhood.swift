@@ -224,11 +224,12 @@ struct PriceLine: View {
     let picks: Picks
     let compact: Bool
     var body: some View {
-        let item = stand.displayItem(search: picks.query, at: m.now, online: m.online)
+        let item = stand.displayItem(search: picks.query, at: m.now, online: m.online, forCard: picks.budget == nil)
         if let item {
             let count = picks.budget?.people ?? 1
             let info = (count > 1 ? "\(count) × " : "") + item.name.text(m.en)
-            let price = "$\(count * item.price) MXN"
+            let price = stand.serves(item, at:m.now, online:m.online) ?
+                "$\(count * item.price) MXN" : m.t("Agotado","Sold out")
             if compact {
                 Text(info + " · " + price).font(.footnote).foregroundStyle(Color.slate)
                     .fixedSize(horizontal: false, vertical: true)
@@ -313,20 +314,28 @@ struct BudgetSheet: View {
 
 struct Favorites: View {
     @EnvironmentObject var m: MarketStore
+    @ObservedObject var draft: CounterDraft
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 17) {
                 BrandBar()
                 Text(m.t("Guardados","Saved")).font(.display(37))
-                SampleNotice()
-                if m.saved.isEmpty {
+                if !m.usuals.isEmpty {
+                    PrivateOrders(draft: draft)
+                    Divider()
+                }
+                if !m.saved.isEmpty || m.usuals.isEmpty { SampleNotice() }
+                if m.saved.isEmpty && m.usuals.isEmpty {
                     Artwork(name: "stand").aspectRatio(1.7, contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 24))
                     Text(m.t("Para la próxima","For next time")).font(.display(25))
-                    Text(m.t("Toca el corazón en un negocio o guarda tu combinación al pedir. Solo se guarda en este teléfono.",
-                             "Tap a heart or save a combination when you order. Your picks stay on this phone."))
+                    Text(m.t("Toca el corazón en un negocio o guarda tu pedido en Al pedir. Solo se guarda en este teléfono.",
+                             "Tap a heart or save an order at the counter. Your picks stay on this phone."))
                         .foregroundStyle(Color.slate)
-                    Button { m.go(.nearby) } label: { LargeAction(label: m.t("Ver el barrio","Explore the neighborhood")) }
+                    Button { draft.tab = 1; m.go(.counter) } label: {
+                        LargeAction(label: m.t("Armar pedido","Build an order"),symbol:"text.bubble")
+                    }
+                    Button { m.go(.nearby) } label: { LargeAction(label: m.t("Ver el barrio","Explore the neighborhood"), tint: .mango) }
                 }
                 ForEach(m.saved) { stand in
                     RowCard(stand: stand)
