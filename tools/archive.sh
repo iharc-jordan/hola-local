@@ -83,7 +83,8 @@ test -s "$ipa"
 ditto -x -k "$ipa" "$job/check"
 app="$job/check/Payload/HolaLocal.app"
 codesign --verify --strict --deep "$app"
-codesign -d --entitlements - "$app" >"$job/entitlements.plist" 2>/dev/null
+codesign --display --entitlements - --xml "$app" >"$job/entitlements.plist" 2>/dev/null
+plutil -lint "$job/entitlements.plist" >/dev/null
 python3 - "$app" "$job/entitlements.plist" "$team.$bundle" "$BUILD_NUMBER" <<'PY'
 import pathlib, plistlib, sys
 app = pathlib.Path(sys.argv[1])
