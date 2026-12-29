@@ -91,14 +91,26 @@ struct BrandBar: View {
             }.accessibilityLabel(m.t("Acerca de Hola Local","About Hola Local"))
             Spacer(minLength: 2)
             Button { m.en.toggle() } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "globe.americas.fill").font(.body)
-                    Text(m.en ? "ES" : "EN").font(.subheadline.bold())
-                }.frame(minHeight: 44).padding(.horizontal, 6).foregroundStyle(Color.ink)
+                Text(m.en ? "ES" : "EN").font(.subheadline.bold())
+                    .frame(minWidth: 44, minHeight: 44).foregroundStyle(Color.ink)
+                    .background(Color.cream, in: Circle()).overlay(Circle().stroke(Color.edge))
             }
             .accessibilityLabel(m.en ? "Cambiar a español" : "Switch to English")
             Button { m.overlay = .business } label: {
-                Pebble(symbol: "storefront", shade: .ink, ink: .paper)
+                ViewThatFits(in: .horizontal) {
+                    Label(m.t("Mi negocio","My business"), systemImage: "storefront")
+                        .font(.caption.bold()).fixedSize()
+                        .frame(minHeight: 44).padding(.horizontal, 11)
+                        .foregroundStyle(Color.paper).background(Color.ink, in: Capsule())
+                    VStack(spacing: 2) {
+                        Image(systemName: "storefront")
+                        Text(m.t("Mi negocio","My business")).font(.caption2.bold())
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(Color.ink).padding(.horizontal, 5).padding(.vertical, 4)
+                    .frame(minWidth: 64, minHeight: 44)
+                    .background(Color.leaf, in: RoundedRectangle(cornerRadius: 13))
+                }.layoutPriority(1)
             }.accessibilityLabel(m.t("Mi negocio","My business")).accessibilityIdentifier("merchant")
         }.buttonStyle(.plain)
     }

@@ -343,12 +343,13 @@ function shell() {
   if (!route.counter && feed.demo && (!route.owner || route.demo)) {
     const practice = !route.owner && link({ owner: true, demo: true, sample: route.stand }, 'inline',
       t('Probar como negocio', 'Try as owner'), icon('right', 16));
+    const published=route.demo?link({ demo: false }, 'inline', t('Ver negocios publicados', 'View live listings')):null;
     banners.push(el('div', 'banner',
-      el('div', 'container notice-inner',
+      el('div', 'container notice-inner'+(practice&&published?' sample-note':''),
         icon('info', 17),
         el('span', '', t('Ejemplo · Negocios y precios ficticios. Sin pedidos reales.',
-          'Sample · Fictional places and prices. No real orders.'), route.demo && practice ? [' ', practice] : null),
-        route.demo ? link({ demo: false }, 'inline', t('Ver negocios publicados', 'View live listings')) : practice)));
+          'Sample · Fictional places and prices. No real orders.')),
+        practice&&published?el('div','sample-actions',practice,published):published||practice)));
   }
   if (!route.counter && feed.offline && !route.owner) {
     banners.push(el('div', 'banner offline', el('div', 'container notice-inner',
